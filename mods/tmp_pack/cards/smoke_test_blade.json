@@ -1,0 +1,23 @@
+{
+	"alt_effects": [],
+	"alt_label": "",
+	"art": "",
+	"cost": 1,
+	"custom_description": "",
+	"effects": [
+		{
+
+		}
+	],
+	"exhaust": true,
+	"flavor": "Test flavor.",
+	"id": "smoke_test_blade",
+	"name": "Smoke Test Blade",
+	"rarity": "Rare",
+	"schema_version": 1,
+	"sins": [
+		2
+	],
+	"tags": [],
+	"weight": 2
+}

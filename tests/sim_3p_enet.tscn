@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/sim_3p_enet.gd" id="1_sim3"]
+
+[node name="Sim3PEnet" type="Node"]
+script = ExtResource("1_sim3")

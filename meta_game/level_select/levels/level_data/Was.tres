@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="Level" load_steps=2 format=3 uid="uid://crvckkjlquxwv"]
+
+[ext_resource type="Script" path="res://meta_game/level_select/levels/LevelSetup.gd" id="1_lvl"]
+
+[resource]
+script = ExtResource("1_lvl")
+level_name = "The Abyss of Lust"
+act_number = 1
+sin_type = 0
+demon_name = "Lilith"
+demon_offer = "Accept forbidden knowledge (+1 rare Lust card, +1 Sin Corruption)."
+description = "Succubi and seductive shades guard the first gate of Hell."
+is_boss = false
+is_bargain = false
+board_radius = 3
+enemy_configs = [{"atk": 6, "color": Color(0.88, 0.25, 0.6, 1), "hp": 22, "name": "Succubus", "pos": Vector2i(2, -1), "range": 2, "sin": 0}, {"atk": 5, "color": Color(0.65, 0.2, 0.45, 1), "hp": 18, "name": "Whisper Imp", "pos": Vector2i(1, 1), "range": 1, "sin": 0}]
+reward_souls = 35

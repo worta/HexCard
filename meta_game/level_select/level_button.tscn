@@ -1,0 +1,8 @@
+[gd_scene load_steps=2 format=3 uid="uid://cgwdljobivnwh"]
+
+[ext_resource type="Script" path="res://meta_game/level_select/level_button.gd" id="1_lb"]
+
+[node name="LevelButton" type="TextureButton"]
+offset_right = 110.0
+offset_bottom = 110.0
+script = ExtResource("1_lb")

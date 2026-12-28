@@ -1,0 +1,20 @@
+# Godot 4+ specific ignores
+.godot/
+
+# Exported builds (uploaded via GitHub Releases)
+builds/
+
+# Godot-specific ignores
+*.translation
+export.cfg
+
+# Mono / C#
+.mono/
+data_*/
+mono_crash.*.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.tmp
+*.log

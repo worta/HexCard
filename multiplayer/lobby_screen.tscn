@@ -1,0 +1,160 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://multiplayer/lobby_screen.gd" id="1_lob"]
+
+[sub_resource type="Gradient" id="Gradient_lob"]
+offsets = PackedFloat32Array(0.0, 0.55, 1.0)
+colors = PackedColorArray(0.06, 0.02, 0.05, 1, 0.16, 0.05, 0.09, 1, 0.25, 0.09, 0.08, 1)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_lob"]
+gradient = SubResource("Gradient_lob")
+width = 1980
+height = 1020
+fill = 1
+fill_from = Vector2(0.5, 0.42)
+fill_to = Vector2(1.0, 1.0)
+
+[node name="LobbyScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_lob")
+
+[node name="Background" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+texture = SubResource("GradientTexture2D_lob")
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="Center"]
+custom_minimum_size = Vector2(960, 620)
+layout_mode = 2
+theme_type_variation = &"OverlayPanel"
+
+[node name="VBox" type="VBoxContainer" parent="Center/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="Center/Panel/VBox"]
+layout_mode = 2
+theme_type_variation = &"HeaderLabel"
+text = "CO-OP LOBBY  •  STEAM FRIENDS-ONLY (UP TO 4)"
+horizontal_alignment = 1
+
+[node name="StatusLabel" type="Label" parent="Center/Panel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SubtitleLabel"
+text = "Steam status"
+horizontal_alignment = 1
+
+[node name="LobbyIdLabel" type="Label" parent="Center/Panel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Lobby ID"
+horizontal_alignment = 1
+
+[node name="HSep" type="HSeparator" parent="Center/Panel/VBox"]
+layout_mode = 2
+
+[node name="ControlsRow" type="HBoxContainer" parent="Center/Panel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="CreateButton" type="Button" parent="Center/Panel/VBox/ControlsRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 48)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "Create Lobby"
+
+[node name="JoinIdEdit" type="LineEdit" parent="Center/Panel/VBox/ControlsRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 48)
+layout_mode = 2
+placeholder_text = "Enter Lobby ID..."
+
+[node name="JoinButton" type="Button" parent="Center/Panel/VBox/ControlsRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 48)
+layout_mode = 2
+text = "Join"
+
+[node name="InviteButton" type="Button" parent="Center/Panel/VBox/ControlsRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(150, 48)
+layout_mode = 2
+text = "Invite Friends"
+
+[node name="CharRow" type="HBoxContainer" parent="Center/Panel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="CharLbl" type="Label" parent="Center/Panel/VBox/CharRow"]
+layout_mode = 2
+text = "Your Soul:"
+
+[node name="CharacterOption" type="OptionButton" parent="Center/Panel/VBox/CharRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(200, 40)
+layout_mode = 2
+
+[node name="RosterHeader" type="Label" parent="Center/Panel/VBox"]
+layout_mode = 2
+text = "Connected Souls:"
+
+[node name="RosterList" type="VBoxContainer" parent="Center/Panel/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 150)
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 8
+
+[node name="FooterRow" type="HBoxContainer" parent="Center/Panel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 16
+alignment = 1
+
+[node name="ReadyButton" type="Button" parent="Center/Panel/VBox/FooterRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(160, 48)
+layout_mode = 2
+text = "Ready"
+
+[node name="StartButton" type="Button" parent="Center/Panel/VBox/FooterRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 48)
+layout_mode = 2
+theme_type_variation = &"AccentButton"
+text = "Start Co-op Run"
+
+[node name="LeaveButton" type="Button" parent="Center/Panel/VBox/FooterRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 48)
+layout_mode = 2
+theme_type_variation = &"SecondaryButton"
+text = "Leave"
+
+[node name="BackButton" type="Button" parent="Center/Panel/VBox/FooterRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 48)
+layout_mode = 2
+theme_type_variation = &"SecondaryButton"
+text = "Title"

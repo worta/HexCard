@@ -1,0 +1,91 @@
+[gd_scene load_steps=4 format=3 uid="uid://boftfneiidxs"]
+
+[ext_resource type="Script" path="res://meta_game/level_select/LevelSelect.gd" id="1_ls"]
+
+[sub_resource type="Gradient" id="Gradient_map"]
+offsets = PackedFloat32Array(0.0, 0.5, 1.0)
+colors = PackedColorArray(0.07, 0.03, 0.06, 1, 0.14, 0.06, 0.10, 1, 0.22, 0.08, 0.09, 1)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_map"]
+gradient = SubResource("Gradient_map")
+width = 1980
+height = 1020
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1.0, 1.0)
+
+[node name="LevelSelect" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_ls")
+
+[node name="Background" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = SubResource("GradientTexture2D_map")
+
+[node name="TopBar" type="PanelContainer" parent="."]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 1980.0
+offset_bottom = 78.0
+theme_type_variation = &"TopBarPanel"
+
+[node name="HBox" type="HBoxContainer" parent="TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="Title" type="Label" parent="TopBar/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"HeaderLabel"
+text = "INFERNAL ASCENT — Seven Layers of Hell"
+
+[node name="StatusLabel" type="Label" parent="TopBar/HBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Stats"
+
+[node name="DeckButton" type="Button" parent="TopBar/HBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(130, 44)
+layout_mode = 2
+text = "Deck"
+
+[node name="TitleButton" type="Button" parent="TopBar/HBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(110, 44)
+layout_mode = 2
+theme_type_variation = &"SecondaryButton"
+text = "Title"
+
+[node name="MapCanvas" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 0
+offset_top = 100.0
+offset_right = 1980.0
+offset_bottom = 900.0
+
+[node name="DetailLabel" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 60.0
+offset_top = 915.0
+offset_right = 1920.0
+offset_bottom = 990.0
+theme_override_colors/font_color = Color(0.92, 0.86, 0.78, 1)
+theme_override_font_sizes/font_size = 22
+text = "Hover over an unlocked layer to preview its demon guardian. Click to enter combat."
+horizontal_alignment = 1
+vertical_alignment = 1

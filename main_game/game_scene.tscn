@@ -1,0 +1,49 @@
+[gd_scene load_steps=9 format=3 uid="uid://cxhlfv8qp21hs"]
+
+[ext_resource type="Script" path="res://main_game/game_scene.gd" id="1_gs"]
+[ext_resource type="PackedScene" path="res://main_game/game_elements/hex_field.tscn" id="2_hf"]
+[ext_resource type="PackedScene" path="res://main_game/card_effect_handler.tscn" id="3_ceh"]
+[ext_resource type="PackedScene" path="res://main_game/gui_elements/hand.tscn" id="4_hand"]
+[ext_resource type="Script" path="res://main_game/Helper.gd" id="5_hlp"]
+
+[sub_resource type="Gradient" id="Gradient_hell"]
+offsets = PackedFloat32Array(0.0, 0.55, 1.0)
+colors = PackedColorArray(0.07, 0.03, 0.06, 1, 0.16, 0.06, 0.09, 1, 0.24, 0.09, 0.08, 1)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_bg"]
+gradient = SubResource("Gradient_hell")
+width = 1980
+height = 1020
+fill = 1
+fill_from = Vector2(0.5, 0.42)
+fill_to = Vector2(1.0, 1.0)
+
+[node name="game_scene" type="Node2D"]
+script = ExtResource("1_gs")
+
+[node name="card_effect_handler" parent="." instance=ExtResource("3_ceh")]
+
+[node name="background" type="TextureRect" parent="."]
+z_index = -10
+offset_right = 1980.0
+offset_bottom = 1020.0
+mouse_filter = 2
+texture = SubResource("GradientTexture2D_bg")
+
+[node name="hex_field" parent="." instance=ExtResource("2_hf")]
+unique_name_in_owner = true
+position = Vector2(990, 390)
+
+[node name="Helper(DisplayGridNumbers)" type="Node2D" parent="." node_paths=PackedStringArray("hex_field")]
+script = ExtResource("5_hlp")
+hex_field = NodePath("../hex_field")
+
+[node name="hand" parent="." instance=ExtResource("4_hand")]
+offset_left = 190.0
+offset_top = 710.0
+offset_right = 1790.0
+offset_bottom = 990.0
+
+[node name="control" type="CanvasLayer" parent="."]
+
+[node name="units" type="Node2D" parent="."]

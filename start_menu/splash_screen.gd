@@ -1,0 +1,222 @@
+extends Control
+
+func _ready():
+	var start_btn: Button = %StartButton
+	var mp_btn: Button = %MultiplayerButton
+	var editor_btn: Button = %CardEditorButton
+	var tut_btn: Button = %TutorialButton
+	start_btn.pressed.connect(_on_start)
+	mp_btn.pressed.connect(_on_multiplayer)
+	editor_btn.pressed.connect(_on_card_editor)
+	tut_btn.pressed.connect(_on_tutorial)
+	if has_node("%BestiaryButton"):
+		(%BestiaryButton as Button).pressed.connect(_on_bestiary)
+	if has_node("%ContinueButton"):
+		var cont_btn := %ContinueButton as Button
+		cont_btn.disabled = not SaveManager.has_save(false)
+		cont_btn.pressed.connect(func():
+			if SaveManager.load_run(false):
+				EventBus.scene_change_requested.emit(Main.SCENES.LEVEL_SELECT, {})
+		)
+	if has_node("%SettingsButton"):
+		(%SettingsButton as Button).pressed.connect(func(): SaveManager.open_pause_menu(true))
+	if has_node("%QuitButton"):
+		(%QuitButton as Button).pressed.connect(_on_quit)
+
+func _on_start():
+	EventBus.scene_change_requested.emit(Main.SCENES.CHARACTER_SELECT, {})
+
+func _on_multiplayer():
+	EventBus.scene_change_requested.emit(Main.SCENES.LOBBY, {})
+
+func _on_quit():
+	get_tree().quit()
+
+func _on_card_editor():
+	EventBus.scene_change_requested.emit(Main.SCENES.CARD_EDITOR, {})
+
+func _on_tutorial():
+	GameStateNode.reset_run("Penitent")
+	GameStateNode.is_tutorial_mode = true
+	var tut_lvl := Level.new()
+	tut_lvl.act_number = 1
+	tut_lvl.level_name = "Tutorial — The First Gate"
+	tut_lvl.sin_type = Card.Sin.WRATH
+	tut_lvl.demon_name = "Training Imp"
+	tut_lvl.description = "Learn the basics and defeat a single Training Imp."
+	tut_lvl.demon_offer = ""
+	tut_lvl.is_boss = false
+	tut_lvl.board_radius = 2
+	tut_lvl.reward_souls = 0
+	var imp := EnemyEncounters.create_chaff_imp(Vector2i(1, 0), 0.85)
+	imp["name"] = "Training Imp"
+	tut_lvl.enemy_configs = [imp]
+	EventBus.scene_change_requested.emit(Main.SCENES.GAME, {"level": tut_lvl})
+
+func _on_bestiary() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 30
+	add_child(layer)
+
+	var dimmer := ColorRect.new()
+	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dimmer.color = Color(0.02, 0.01, 0.03, 0.84)
+	dimmer.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(dimmer)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.theme_type_variation = &"OverlayPanel"
+	panel.custom_minimum_size = Vector2(920, 620)
+	center.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	panel.add_child(vb)
+
+	var hdr := Label.new()
+	hdr.theme_type_variation = &"TitleLabel"
+	hdr.text = "BESTIARY & CHRONICLE"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.modulate = Color(1.0, 0.88, 0.45)
+	vb.add_child(hdr)
+
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 12)
+	vb.add_child(tabs)
+
+	var bosses_tab_btn := Button.new()
+	bosses_tab_btn.theme_type_variation = &"AccentButton"
+	bosses_tab_btn.text = "Bosses & Endings"
+	bosses_tab_btn.custom_minimum_size = Vector2(200, 38)
+	tabs.add_child(bosses_tab_btn)
+
+	var glossary_tab_btn := Button.new()
+	glossary_tab_btn.theme_type_variation = &"SecondaryButton"
+	glossary_tab_btn.text = "Keyword Glossary"
+	glossary_tab_btn.custom_minimum_size = Vector2(200, 38)
+	tabs.add_child(glossary_tab_btn)
+
+	var bosses_box := VBoxContainer.new()
+	bosses_box.add_theme_constant_override("separation", 10)
+	bosses_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(bosses_box)
+
+	var endings_list: Array[String] = []
+	for e in GameStateNode.unlocked_endings.keys():
+		endings_list.append(str(e))
+	var end_lbl := Label.new()
+	end_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	end_lbl.text = "Endings Unlocked: " + (", ".join(endings_list) if not endings_list.is_empty() else "None yet")
+	end_lbl.modulate = Color(0.82, 0.90, 1.0)
+	bosses_box.add_child(end_lbl)
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 6)
+	bosses_box.add_child(grid)
+
+	var all_sins: Array[int] = [
+		Card.Sin.LUST, Card.Sin.GLUTTONY, Card.Sin.WRATH,
+		Card.Sin.ENVY, Card.Sin.GREED, Card.Sin.SLOTH, Card.Sin.PRIDE
+	]
+	for s in all_sins:
+		var sname: String = Card.SIN_NAMES.get(s, "Sin")
+		var scol: Color = Card.SIN_COLORS.get(s, Color.WHITE)
+		for b_cfg in EnemyEncounters.get_bosses_for_sin(s, Vector2i.ZERO, 1.0):
+			var bname: String = str(b_cfg.get("name", "Boss"))
+			var defeated := GameStateNode.bestiary_defeated.has(bname)
+			var seen := GameStateNode.bestiary_seen.has(bname)
+			var lbl := Label.new()
+			if defeated:
+				lbl.text = "✓  [%s] %s  — Defeated" % [sname, bname]
+				lbl.modulate = scol.lightened(0.30)
+			elif seen:
+				lbl.text = "◉  [%s] %s  — Seen" % [sname, bname]
+				lbl.modulate = Color(0.85, 0.82, 0.78)
+			else:
+				lbl.text = "?  [%s] Unencountered Sovereign" % sname
+				lbl.modulate = Color(0.50, 0.46, 0.52)
+			lbl.add_theme_font_size_override("font_size", 16)
+			grid.add_child(lbl)
+
+	# --- KEYWORD & STACKING GLOSSARY TAB ---
+	var glossary_scroll := ScrollContainer.new()
+	glossary_scroll.custom_minimum_size = Vector2(860, 400)
+	glossary_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	glossary_scroll.visible = false
+	vb.add_child(glossary_scroll)
+
+	var glossary_list := VBoxContainer.new()
+	glossary_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	glossary_list.add_theme_constant_override("separation", 8)
+	glossary_scroll.add_child(glossary_list)
+
+	var entries: Array = [
+		["Shield (SHD)", Color(0.42, 0.84, 0.98), "Blocks incoming damage before Temp HP and HP. Stacks additively. Resets to 0 at the start of the unit's next turn."],
+		["Temp HP", Color(0.56, 0.92, 0.62), "Bonus hit points absorbed after Shield and before real HP. Stacks additively and lasts for the entire combat."],
+		["Strength (STR)", Color(1.0, 0.66, 0.28), "Adds flat bonus damage to each attack hit (per hit on multi-hit cards!). Stacks additively; duration is stated on the card (This Turn or This Combat)."],
+		["Burn (BRN)", Color(1.0, 0.52, 0.16), "Stacks additively. At the start of the unit's turn, deals FULL stacks as damage to self and HALF stacks (floor) to all adjacent units, then decays by 1 stack."],
+		["Vulnerable (VUL)", Color(0.96, 0.44, 0.44), "Unit takes +50% incoming damage (rounded up). Stacks represent turns remaining; decreases by 1 at the start of the unit's turn."],
+		["Thorns (THN)", Color(0.84, 0.64, 0.98), "When hit by an attacker, deals stacks back as damage to the attacker. Stacks additively for the combat."],
+		["Taunt", Color(0.96, 0.82, 0.34), "In co-op, enemies prioritize living players with Taunt over other AI targeting rules. Stacks are turns remaining; decreases by 1 at turn start."],
+		["Elusive (ELV)", Color(0.76, 0.54, 0.98), "Automatically dodges/sidesteps when an enemy steps adjacent (consuming 1 stack). Stacks additively."],
+		["Weight (Wt) & Turn Order", Color(0.92, 0.86, 0.72), "Lower total Weight acts sooner! Each unit's next turn adds its Base Wt + remaining Hand Wt. Ties go to whoever waited longest since their last turn."],
+		["Hand Size & Refill", Color(0.82, 0.88, 0.96), "At turn end you keep unplayed cards and draw only enough to refill up to 5. Maximum hand size is 8 (excess must be discarded at turn end)."],
+		["Exhaust", Color(0.78, 0.64, 0.56), "Removed from combat after being played (never reshuffled into Discard). Applies to both player and enemy cards."],
+		["Devour", Color(0.68, 0.90, 0.36), "Exhausts a random other card in your Hand to trigger a bonus (e.g. draw, energy, or stats)."],
+		["Venial Sin", Color(0.96, 0.78, 0.42), "Your chosen secondary Sin at character select. Combat draft rewards only pull from your Primary Sin, Venial Sin, and any Sins unlocked via Pact events. Shops stock all Sins."],
+		["Corruption", Color(0.86, 0.34, 0.52), "Tracks dark bargains taken during the run. Affects your ending when you clear the final Act."],
+		["Ember Pit", Color(1.0, 0.50, 0.16), "Hazard tile: stepping or being pushed onto it deals 3 damage and applies 2 Burn."],
+		["Cursed Mire", Color(0.66, 0.54, 0.96), "Hazard tile: moving onto it adds +2 Weight to the movement card."],
+		["Cracked Pillar", Color(0.72, 0.68, 0.74), "Obstacle tile: blocks movement and unit placement."],
+		["Soul Urn", Color(0.96, 0.80, 0.38), "Interactable tile: stepping onto it shatters the urn and heals 5 HP."],
+		["Mirror Shard", Color(0.32, 0.86, 0.74), "Interactable tile: standing here reflects 3 damage back to attackers."],
+		["Bell of Ash", Color(0.90, 0.72, 0.34), "Interactable tile: stepping onto it rings the bell and pushes all units within 2 hexes back by 1."],
+		["Abyssal Pit", Color(0.72, 0.42, 0.98), "Lethal Hazard: stepping or being pushed here strips Shield/Temp HP and kills the unit instantly!"],
+		["Powder Keg", Color(0.98, 0.36, 0.28), "Explosive tile: stepping or being pushed here detonates in radius 1 for 14 damage + 2 Burn to all units nearby."],
+	]
+	for item in entries:
+		var row := VBoxContainer.new()
+		row.add_theme_constant_override("separation", 2)
+		var k_lbl := Label.new()
+		k_lbl.text = str(item[0])
+		k_lbl.modulate = item[1] as Color
+		k_lbl.add_theme_font_size_override("font_size", 17)
+		row.add_child(k_lbl)
+		var d_lbl := Label.new()
+		d_lbl.text = str(item[2])
+		d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d_lbl.modulate = Color(0.88, 0.85, 0.82)
+		d_lbl.add_theme_font_size_override("font_size", 14)
+		row.add_child(d_lbl)
+		var sep := HSeparator.new()
+		row.add_child(sep)
+		glossary_list.add_child(row)
+
+	bosses_tab_btn.pressed.connect(func():
+		bosses_box.visible = true
+		glossary_scroll.visible = false
+		bosses_tab_btn.theme_type_variation = &"AccentButton"
+		glossary_tab_btn.theme_type_variation = &"SecondaryButton"
+	)
+	glossary_tab_btn.pressed.connect(func():
+		bosses_box.visible = false
+		glossary_scroll.visible = true
+		bosses_tab_btn.theme_type_variation = &"SecondaryButton"
+		glossary_tab_btn.theme_type_variation = &"AccentButton"
+	)
+
+	var close_btn := Button.new()
+	close_btn.theme_type_variation = &"AccentButton"
+	close_btn.text = "Close"
+	close_btn.custom_minimum_size = Vector2(200, 44)
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close_btn.pressed.connect(func(): layer.queue_free())
+	vb.add_child(close_btn)
