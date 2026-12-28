@@ -3,7 +3,7 @@ extends Node
 const GITHUB_LATEST_URL := "https://api.github.com/repos/worta/HexCard/releases/latest"
 const UPDATE_DIR := "user://update"
 const UPDATE_ZIP_PATH := "user://update/HexCard.zip"
-const UPDATE_SCRIPT_PATH := "user://update/apply_update.ps1"
+const UPDATE_SCRIPT_NAME := "apply_update.ps1"
 
 signal update_available(info: Dictionary)
 signal up_to_date(current_ver: String)
@@ -328,37 +328,17 @@ func _on_download_completed(result: int, code: int, info: Dictionary) -> void:
 	if _status_lbl != null:
 		_status_lbl.text = "Applying update and restarting..."
 
-	var ps_script := """param(
-  [int]$OldPid,
-  [string]$ZipPath,
-  [string]$InstallDir,
-  [string]$ExePath
-)
-$ErrorActionPreference = 'Stop'
-for ($i = 0; $i -lt 60; $i++) {
-  if (-not (Get-Process -Id $OldPid -ErrorAction SilentlyContinue)) { break }
-  Start-Sleep -Milliseconds 250
-}
-$stage = Join-Path ([System.IO.Path]::GetDirectoryName($ZipPath)) 'staging'
-if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-Expand-Archive -Path $ZipPath -DestinationPath $stage -Force
-Copy-Item -Path (Join-Path $stage '*') -Destination $InstallDir -Recurse -Force
-Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item $ZipPath -Force -ErrorAction SilentlyContinue
-Start-Process -FilePath $ExePath -WorkingDirectory $InstallDir
-"""
-	var sf := FileAccess.open(UPDATE_SCRIPT_PATH, FileAccess.WRITE)
-	if sf == null:
-		if _status_lbl != null:
-			_status_lbl.text = "Could not write updater script; opening release page."
-		OS.shell_open(str(info.get("html_url", "https://github.com/worta/HexCard/releases/latest")))
-		return
-	sf.store_string(ps_script)
-	sf.close()
-
 	var exe_path := OS.get_executable_path()
 	var install_dir := exe_path.get_base_dir()
-	var ps_path := ProjectSettings.globalize_path(UPDATE_SCRIPT_PATH)
+	var ps_path := install_dir.path_join(UPDATE_SCRIPT_NAME)
+	if not FileAccess.file_exists(ps_path):
+		if _update_btn != null:
+			_update_btn.disabled = false
+		if _status_lbl != null:
+			_status_lbl.text = "Missing apply_update.ps1 next to HexCard.exe; opening release page."
+		OS.shell_open(str(info.get("html_url", "https://github.com/worta/HexCard/releases/latest")))
+		return
+
 	var pid := OS.get_process_id()
 	var launched := OS.create_process("powershell.exe", PackedStringArray([
 		"-NoProfile",
