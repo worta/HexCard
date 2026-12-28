@@ -13,7 +13,7 @@ func _ready():
 		(%BestiaryButton as Button).pressed.connect(_on_bestiary)
 	if has_node("%ContinueButton"):
 		var cont_btn := %ContinueButton as Button
-		cont_btn.disabled = not SaveManager.has_save(false)
+		cont_btn.visible = SaveManager.has_save(false)
 		cont_btn.pressed.connect(func():
 			if SaveManager.load_run(false):
 				EventBus.scene_change_requested.emit(Main.SCENES.LEVEL_SELECT, {})
