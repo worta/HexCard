@@ -23,6 +23,20 @@ func _ready():
 	if has_node("%QuitButton"):
 		(%QuitButton as Button).pressed.connect(_on_quit)
 
+	var ver_lbl := Label.new()
+	ver_lbl.theme_type_variation = &"MutedLabel"
+	ver_lbl.text = "v%s" % UpdateManager.get_current_version()
+	ver_lbl.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	ver_lbl.offset_left = -160
+	ver_lbl.offset_top = -38
+	ver_lbl.offset_right = -20
+	ver_lbl.offset_bottom = -12
+	ver_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ver_lbl.add_theme_font_size_override("font_size", 15)
+	add_child(ver_lbl)
+
+	UpdateManager.check_on_startup()
+
 func _on_start():
 	EventBus.scene_change_requested.emit(Main.SCENES.CHARACTER_SELECT, {})
 

@@ -24,6 +24,7 @@ func _ready() -> void:
 	_test_carved_map_connectivity()
 	_test_cracking_hex_crumble_rules()
 	_test_boss_aoe_and_lifesteal()
+	_test_github_updater_semver()
 	print("=== Result: %d passed, %d failed ===" % [_passed, _failed])
 	get_tree().quit(0 if _failed == 0 else 1)
 
@@ -242,3 +243,17 @@ func _test_boss_aoe_and_lifesteal() -> void:
 						break
 			_assert(aoe_cnt >= 1, "Boss '%s' has >= 1 AoE/global card (got %d)" % [str(b.get("name", "?")), aoe_cnt])
 	hf.free()
+
+func _test_github_updater_semver() -> void:
+	_assert(UpdateManager.is_newer_version("v0.2.0", "0.1.0"), "Updater detects v0.2.0 > 0.1.0")
+	_assert(UpdateManager.is_newer_version("0.1.1", "0.1.0"), "Updater detects 0.1.1 > 0.1.0")
+	_assert(not UpdateManager.is_newer_version("v0.1.0", "0.1.0"), "Updater ignores equal version v0.1.0 == 0.1.0")
+	_assert(not UpdateManager.is_newer_version("v0.0.9", "0.1.0"), "Updater ignores older version v0.0.9 < 0.1.0")
+	var info := UpdateManager.parse_release_payload({
+		"tag_name": "v0.2.0",
+		"name": "v0.2.0",
+		"body": "Notes",
+		"html_url": "https://github.com/worta/HexCard/releases/tag/v0.2.0",
+		"assets": [{"name": "HexCard.zip", "browser_download_url": "https://example.com/HexCard.zip", "size": 12345}],
+	}, "0.1.0")
+	_assert(bool(info.get("is_newer", false)) and str(info.get("download_url", "")) == "https://example.com/HexCard.zip", "Updater parses GitHub release asset payload")

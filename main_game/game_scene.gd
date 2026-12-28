@@ -3075,6 +3075,17 @@ func _show_opaque_tooltip(anchor: Control, tip: String) -> void:
 		if x + tsize.x > vp_size.x - 16.0:
 			x = clampf(arect.position.x + (arect.size.x - tsize.x) * 0.5, 16.0, vp_size.x - tsize.x - 16.0)
 		var y := clampf(arect.position.y - 6.0, 16.0, vp_size.y - tsize.y - 16.0)
+		# Never cover the enlarged enemy card preview popup when it is visible
+		if intent_preview_host != null and is_instance_valid(intent_preview_host) and intent_preview_host.visible:
+			var prect := intent_preview_host.get_global_rect()
+			var tip_rect := Rect2(Vector2(x, y), tsize)
+			if tip_rect.intersects(prect.grow(8.0)):
+				if prect.end.y + 10.0 + tsize.y <= 702.0:
+					x = clampf(prect.position.x, 16.0, vp_size.x - tsize.x - 16.0)
+					y = prect.end.y + 10.0
+				else:
+					x = clampf(prect.end.x + 14.0, 16.0, vp_size.x - tsize.x - 16.0)
+					y = clampf(prect.position.y, 84.0, vp_size.y - tsize.y - 16.0)
 		panel.position = Vector2(x, y)
 	position_tip.call()
 	position_tip.call_deferred()

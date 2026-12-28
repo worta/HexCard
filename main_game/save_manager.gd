@@ -325,6 +325,28 @@ func open_pause_menu(settings_only: bool = false) -> void:
 	)
 	disp_row.add_child(disp_opt)
 
+	if settings_only:
+		var upd_btn := Button.new()
+		upd_btn.theme_type_variation = &"SecondaryButton"
+		upd_btn.text = "Check for Updates (v%s)" % UpdateManager.get_current_version()
+		upd_btn.custom_minimum_size = Vector2(0, 42)
+		var on_up_to_date := func(v: String):
+			if is_instance_valid(status_lbl):
+				status_lbl.modulate = Color(0.65, 0.96, 0.72)
+				status_lbl.text = "Up to date (v%s)." % v
+		var on_fail := func(msg: String):
+			if is_instance_valid(status_lbl):
+				status_lbl.modulate = Color(1.0, 0.56, 0.50)
+				status_lbl.text = msg
+		UpdateManager.up_to_date.connect(on_up_to_date, CONNECT_ONE_SHOT)
+		UpdateManager.check_failed.connect(on_fail, CONNECT_ONE_SHOT)
+		upd_btn.pressed.connect(func():
+			status_lbl.modulate = Color(0.86, 0.90, 1.0)
+			status_lbl.text = "Checking GitHub..."
+			UpdateManager.check_for_updates(true)
+		)
+		vb.add_child(upd_btn)
+
 	if not settings_only:
 		var save_btn := Button.new()
 		save_btn.theme_type_variation = &"SecondaryButton"
