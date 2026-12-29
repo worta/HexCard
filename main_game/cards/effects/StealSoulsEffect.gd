@@ -14,6 +14,10 @@ func apply(ctx: EffectContext) -> bool:
 	var thief := ctx.caster as Unit
 	if thief.is_player:
 		return false
+	var is_local_victim: bool = (ctx.target_unit == null or ctx.game_scene == null or ctx.target_unit == ctx.game_scene.get("player"))
+	if not is_local_victim:
+		thief._spawn_floating_text("STOLE SOULS", Color(1.0, 0.84, 0.28))
+		return true
 	var souls_before := maxi(0, GameStateNode.souls)
 	var stolen := mini(amount, souls_before)
 	var quip := EnemyBarkLibrary.pick_soul_steal_quip(souls_before)

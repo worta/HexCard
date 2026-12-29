@@ -71,6 +71,8 @@ func get_description() -> String:
 			return "Power effect."
 
 func apply(ctx: EffectContext) -> bool:
+	if not ctx.is_local_caster():
+		return true
 	if ctx.game_scene == null or not ctx.game_scene.has_method("add_power"):
 		return false
 	ctx.game_scene.add_power(power_type, amount, duration)

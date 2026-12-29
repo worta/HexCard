@@ -13,6 +13,8 @@ func get_description() -> String:
 	return "Weighted: +%d Wt (%s)." % [amount, Effect.get_duration_label(duration)]
 
 func apply(ctx: EffectContext) -> bool:
+	if not ctx.is_local_caster():
+		return true
 	if target_hand:
 		if ctx.game_scene == null:
 			return false

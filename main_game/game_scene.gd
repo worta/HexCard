@@ -124,6 +124,7 @@ var board_inspector_vbox: VBoxContainer
 var _pending_move_steps: int = 0
 var _pending_move_card: Card = null
 var _pending_move_use_alt: bool = false
+var _move_step_in_flight: bool = false
 
 func _ready():
 	level = GameStateNode.current_level
@@ -930,6 +931,10 @@ func _get_hand_weight() -> int:
 func _start_player_turn(redraw_hand: bool = true) -> void:
 	if combat_over:
 		return
+	_pending_move_steps = 0
+	_pending_move_card = null
+	_pending_move_use_alt = false
+	_move_step_in_flight = false
 	is_player_turn = true
 	_set_active_turn_unit(player)
 	sins_played_this_turn = 0
@@ -1465,6 +1470,7 @@ func _finish_pending_move() -> void:
 	_pending_move_steps = 0
 	_pending_move_card = null
 	_pending_move_use_alt = false
+	_move_step_in_flight = false
 	_clear_selection()
 
 func _compute_and_show_targets(card: Card) -> void:
@@ -1561,8 +1567,9 @@ func _on_hex_clicked(cell: Vector2i) -> void:
 			]
 			return
 		if NetworkManager.is_multiplayer:
-			if active_actor_peer != multiplayer.get_unique_id():
+			if active_actor_peer != multiplayer.get_unique_id() or _move_step_in_flight:
 				return
+			_move_step_in_flight = true
 			NetworkManager.request_move_step(cell)
 			return
 		_apply_single_move_step(player, cell, true)
@@ -1809,7 +1816,20 @@ func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt:
 		call_deferred("_broadcast_full_state", true)
 
 func _apply_single_move_step(actor: Player, cell: Vector2i, is_local_actor: bool) -> void:
+	if is_local_actor:
+		_move_step_in_flight = false
 	if actor == null or not is_instance_valid(actor) or actor.hp <= 0:
+		if is_local_actor and _pending_move_steps > 0:
+			_finish_pending_move()
+		return
+	if actor.board_pos == cell:
+		# Already reconciled to this hex by a silent snapshot — still consume the pending step cleanly
+		if is_local_actor and _pending_move_steps > 0:
+			_pending_move_steps -= 1
+			if _pending_move_steps <= 0 or _get_adjacent_walkable_cells(actor.board_pos).is_empty():
+				_finish_pending_move()
+			else:
+				_show_step_move_highlights()
 		return
 	if not hex_field.has_cell(cell) or hex_field.is_cell_occupied(cell) or hex_field.is_blocking_object(cell):
 		return
@@ -2041,6 +2061,10 @@ func _on_coop_placement_done() -> void:
 func _on_coop_active_peer_synced(next_peer_id: int) -> void:
 	if combat_over:
 		return
+	_pending_move_steps = 0
+	_pending_move_card = null
+	_pending_move_use_alt = false
+	_move_step_in_flight = false
 	_waiting_for_initial_weights = false
 	double_next_card = false
 	next_card_discount = 0
@@ -2174,7 +2198,9 @@ func _on_coop_full_state_synced(snapshot: Dictionary) -> void:
 		var pid: int = int(pd.get("peer_id", -1))
 		var p: Player = coop_players.get(pid, null)
 		if is_instance_valid(p):
-			p.board_pos = pd.get("pos", p.board_pos)
+			var prev_pos: Vector2i = p.board_pos
+			var new_pos: Vector2i = pd.get("pos", p.board_pos)
+			p.board_pos = new_pos
 			p.hp = int(pd.get("hp", p.hp))
 			p.max_hp = int(pd.get("max_hp", p.max_hp))
 			p.shield = int(pd.get("shield", p.shield))
@@ -2188,9 +2214,18 @@ func _on_coop_full_state_synced(snapshot: Dictionary) -> void:
 			p.bonus_range = int(pd.get("bonus_range", p.bonus_range))
 			p.turn_order_value = int(pd.get("turn_order_value", p.turn_order_value))
 			p.last_turn_seq = int(pd.get("last_turn_seq", p.last_turn_seq))
-			if p._tween and p._tween.is_valid():
-				p._tween.kill()
-			p.position = hex_field.map_to_global_center(p.board_pos)
+			var p_tweening: bool = (p._tween != null and p._tween.is_valid())
+			if is_silent and p_tweening and prev_pos == new_pos:
+				# Already smoothly tweening to this exact hex — let walk animation finish cleanly
+				pass
+			elif is_silent and prev_pos != new_pos and p.hp > 0:
+				p.move_to_cell(new_pos)
+			else:
+				if p_tweening:
+					p._tween.kill()
+				p.position = hex_field.map_to_global_center(p.board_pos)
+				if p.hp > 0:
+					p.play_anim("idle")
 			if p.hp > 0:
 				hex_field.register_unit(p, p.board_pos)
 			p.queue_redraw()
@@ -2216,9 +2251,11 @@ func _on_coop_full_state_synced(snapshot: Dictionary) -> void:
 		var ed: Dictionary = synced_enemies[i]
 		var e: Unit = enemies[i]
 		if is_instance_valid(e):
+			var prev_e_pos: Vector2i = e.board_pos
+			var new_e_pos: Vector2i = ed.get("pos", e.board_pos)
 			e.unit_name = str(ed.get("name", e.unit_name))
 			e.board = hex_field
-			e.board_pos = ed.get("pos", e.board_pos)
+			e.board_pos = new_e_pos
 			e.hp = int(ed.get("hp", e.hp))
 			e.max_hp = int(ed.get("max_hp", e.max_hp))
 			e.shield = int(ed.get("shield", e.shield))
@@ -2244,9 +2281,18 @@ func _on_coop_full_state_synced(snapshot: Dictionary) -> void:
 				e.footprint_offsets = fp_typed
 			e.turn_order_value = int(ed.get("turn_order_value", e.turn_order_value))
 			e.last_turn_seq = int(ed.get("last_turn_seq", e.last_turn_seq))
-			if e._tween and e._tween.is_valid():
-				e._tween.kill()
-			e.position = e.get_visual_position(hex_field, e.board_pos)
+			var e_tweening: bool = (e._tween != null and e._tween.is_valid())
+			if is_silent and e_tweening and prev_e_pos == new_e_pos:
+				# Already smoothly tweening to this exact hex — let walk animation finish cleanly
+				pass
+			elif is_silent and prev_e_pos != new_e_pos and e.hp > 0:
+				e.move_to_cell(new_e_pos)
+			else:
+				if e_tweening:
+					e._tween.kill()
+				e.position = e.get_visual_position(hex_field, e.board_pos)
+				if e.hp > 0:
+					e.play_anim("idle")
 			if e.hp > 0:
 				hex_field.register_unit(e, e.board_pos)
 			var synced_hand: Array[Card] = []

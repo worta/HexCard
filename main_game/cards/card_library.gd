@@ -400,7 +400,7 @@ static func get_all_cards() -> Array[Card]:
 	var by_id: Dictionary = {}
 	var order: Array[StringName] = []
 
-	var builtins: Array[Card] = [create_walk(), create_strike(), create_ward(), create_burden()]
+	var builtins: Array[Card] = [create_walk(), create_strike(), create_bolt(), create_ward(), create_burden(), create_obsession()]
 	builtins.append_array(create_all_draftable_cards())
 	for c in builtins:
 		var cid := c.get_effective_id()
@@ -472,6 +472,10 @@ static func get_event_cards() -> Array[Card]:
 static func get_card_by_id(card_id: StringName) -> Card:
 	if card_id == &"":
 		return null
+	if card_id == &"fleet_step":
+		var fs := make_card("Fleet Step", 0, [Card.Sin.LUST], [Fx.move(1)], "Born of momentum.", "Common", &"fleet_step", 0)
+		fs.exhaust = true
+		return fs
 	for c in get_all_cards():
 		if c.get_effective_id() == card_id:
 			return c.duplicate(true) as Card

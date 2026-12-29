@@ -782,6 +782,14 @@ func _test_playstyle_warping_relics() -> void:
 	_assert(str(te.get_ai_tag().get("label", "")) == "RIVAL", "Unit.get_ai_tag() returns RIVAL badge")
 	var sample_ec := CardLibrary.make_card("Test Strike", 1, [Card.Sin.WRATH], [Fx.damage(6, 1)], "", "Common", &"test_hover_ec", 1)
 	_assert(sample_ec.get_description().length() > 0, "Card.get_description() returns non-empty text for Board Inspector")
+	# Every starter deck card across all classes MUST resolve via CardLibrary.get_card_by_id() for multiplayer RPCs
+	for arch in ["Velvet Dancer", "Hollow Maw", "Cinder Zealot", "Mirror Thief", "Gilded Broker", "Iron Sleeper", "Fallen Sovereign", "Apostate"]:
+		for sc in CardLibrary.create_starter_deck(arch):
+			var resolved := CardLibrary.get_card_by_id(sc.get_effective_id())
+			_assert(resolved != null, "Starter card '%s' (%s) resolves via get_card_by_id()" % [sc.name, String(sc.get_effective_id())])
+	_assert(CardLibrary.get_card_by_id(&"bolt") != null, "Bolt resolves via get_card_by_id()")
+	_assert(CardLibrary.get_card_by_id(&"obsession") != null, "Obsession resolves via get_card_by_id()")
+	_assert(CardLibrary.get_card_by_id(&"fleet_step") != null, "Fleet Step resolves via get_card_by_id()")
 	te.free()
 	tp.free()
 	t_squire.free()
