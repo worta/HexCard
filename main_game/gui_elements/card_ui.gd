@@ -16,7 +16,7 @@ var _hover_tip_layer: CanvasLayer = null
 
 const CARD_BG_COLOR := Color(0.10, 0.07, 0.11, 0.98)
 
-func setup(card_data: Card, can_play: bool = true) -> void:
+func setup(card_data: Card, can_play: bool = true, bonus_range: int = 0) -> void:
 	card = card_data
 	playable = can_play
 	var has_art := card.texture != null
@@ -198,9 +198,12 @@ func setup(card_data: Card, can_play: bool = true) -> void:
 
 	var range_lbl := Label.new()
 	range_lbl.theme_type_variation = &"MutedLabel"
-	range_lbl.text = ("Rng %d" % card.get_max_range()) if (card.targets_enemy() and not card.tainted) else ""
+	var primary_tt := card.get_primary_target_type()
+	var show_rng := (card.targets_enemy() or (primary_tt != null and primary_tt.type in [TargetType.TargetCategory.ALLY, TargetType.TargetCategory.UNIT, TargetType.TargetCategory.ANY_HEX] and not card.is_movement_card())) and not card.tainted
+	var disp_rng := card.get_max_range() + bonus_range
+	range_lbl.text = ("Rng %d" % disp_rng) if show_rng else ""
 	range_lbl.add_theme_font_size_override("font_size", 11)
-	range_lbl.modulate = Color(0.84, 0.80, 0.76)
+	range_lbl.modulate = Color(0.72, 0.90, 1.0) if (show_rng and bonus_range > 0) else Color(0.84, 0.80, 0.76)
 	range_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	range_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	footer.add_child(range_lbl)

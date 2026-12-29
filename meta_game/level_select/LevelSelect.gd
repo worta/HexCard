@@ -546,7 +546,7 @@ func _start_combat_node(is_elite: bool, is_finale: bool) -> void:
 		skirmish.description = base_lvl.description
 		skirmish.is_boss = false
 		skirmish.board_radius = base_lvl.board_radius
-		skirmish.reward_souls = (45 if is_elite else 22) + act_num * 5
+		skirmish.reward_souls = (34 if is_elite else 16) + act_num * 4
 		if is_elite:
 			var elite_pick := EnemyEncounters.create_elite_golem(Vector2i(2, 0), scale) if (randi() % 2 == 0) else EnemyEncounters.create_elite_duelist(Vector2i(2, -1), scale)
 			skirmish.enemy_configs = [elite_pick, EnemyEncounters.create_chaff_imp(Vector2i(2, 1), scale)]
@@ -1172,16 +1172,68 @@ func _open_shop_overlay(node_id: String) -> void:
 	var lvl := _current_act_level()
 	var act_num := lvl.act_number if lvl != null else 1
 	var vb := _create_overlay(Color(0.94, 0.74, 0.18))
+
+	var top_bar := HBoxContainer.new()
+	top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_bar.add_theme_constant_override("separation", 24)
+	vb.add_child(top_bar)
+
 	var title := Label.new()
 	title.theme_type_variation = &"HeaderLabel"
-	title.text = "SHOP — Soul Merchant  (%d Souls  •  HP %d/%d)" % [GameStateNode.souls, GameStateNode.current_hp, GameStateNode.max_hp]
+	title.text = "SOUL MERCHANT  •  %d Souls  •  HP %d/%d" % [GameStateNode.souls, GameStateNode.current_hp, GameStateNode.max_hp]
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(title)
+	top_bar.add_child(title)
+
+	var view_deck_btn := Button.new()
+	view_deck_btn.theme_type_variation = &"SecondaryButton"
+	view_deck_btn.text = "View Deck (%d)" % GameStateNode.deck.size()
+	view_deck_btn.custom_minimum_size = Vector2(180, 42)
+	view_deck_btn.pressed.connect(func(): EventBus.scene_change_requested.emit(Main.SCENES.DECK, {}))
+	top_bar.add_child(view_deck_btn)
+
+	var main_row := HBoxContainer.new()
+	main_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	main_row.add_theme_constant_override("separation", 26)
+	vb.add_child(main_row)
+
+	# Left stall: 3 Cards for Sale
+	var cards_panel := PanelContainer.new()
+	var cp_st := StyleBoxFlat.new()
+	cp_st.bg_color = Color(0.08, 0.05, 0.10, 0.86)
+	cp_st.border_color = Color(0.84, 0.66, 0.28, 0.65)
+	cp_st.set_border_width_all(2)
+	cp_st.set_corner_radius_all(10)
+	cp_st.content_margin_left = 18
+	cp_st.content_margin_right = 18
+	cp_st.content_margin_top = 14
+	cp_st.content_margin_bottom = 16
+	cards_panel.add_theme_stylebox_override("panel", cp_st)
+	main_row.add_child(cards_panel)
+
+	var cards_box := VBoxContainer.new()
+	cards_box.add_theme_constant_override("separation", 12)
+	cards_panel.add_child(cards_box)
+
+	var cards_hdr := Label.new()
+	cards_hdr.theme_type_variation = &"SubtitleLabel"
+	cards_hdr.text = "WARES — CARDS"
+	cards_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cards_hdr.modulate = Color(1.0, 0.88, 0.45)
+	cards_box.add_child(cards_hdr)
 
 	var cards_row := HBoxContainer.new()
 	cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	cards_row.add_theme_constant_override("separation", 24)
-	vb.add_child(cards_row)
+	cards_row.add_theme_constant_override("separation", 18)
+	cards_box.add_child(cards_row)
+
+	var refresh_all_affordability := [] # populated with callables once buttons exist
+	var sync_shop_ui := func():
+		title.text = "SOUL MERCHANT  •  %d Souls  •  HP %d/%d" % [GameStateNode.souls, GameStateNode.current_hp, GameStateNode.max_hp]
+		view_deck_btn.text = "View Deck (%d)" % GameStateNode.deck.size()
+		_refresh_status()
+		for cb in refresh_all_affordability:
+			(cb as Callable).call()
 
 	var has_scales := GameStateNode.has_relic(&"gilded_scales")
 	var stock := CardLibrary.pick_draft_choices(3, lvl.sin_type if lvl != null else -1, act_num)
@@ -1189,92 +1241,179 @@ func _open_shop_overlay(node_id: String) -> void:
 	for ci in range(stock.size()):
 		var c: Card = stock[ci]
 		var is_sale := (ci == sale_idx)
-		var price := 65 if c.rarity == "Forbidden" else (45 if c.rarity == "Rare" else 30)
+		var price := 85 if c.rarity == "Forbidden" else (60 if c.rarity == "Rare" else 40)
 		if is_sale:
 			price = int(round(float(price) * 0.5))
 		if has_scales:
 			price = int(round(float(price) * 0.75))
 		var col := VBoxContainer.new()
 		col.alignment = BoxContainer.ALIGNMENT_CENTER
-		col.add_theme_constant_override("separation", 6)
-		if is_sale:
-			var sale_lbl := Label.new()
-			sale_lbl.text = "★ 50% OFF SALE ★"
-			sale_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			sale_lbl.add_theme_font_size_override("font_size", 14)
-			sale_lbl.modulate = Color(1.0, 0.88, 0.30)
-			col.add_child(sale_lbl)
+		col.add_theme_constant_override("separation", 8)
+		var sale_lbl := Label.new()
+		sale_lbl.text = "★ 50% OFF ★" if is_sale else " "
+		sale_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sale_lbl.add_theme_font_size_override("font_size", 14)
+		sale_lbl.modulate = Color(1.0, 0.88, 0.30)
+		col.add_child(sale_lbl)
 		var ui := CardUI.new()
 		ui.setup(c, true)
 		ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		col.add_child(ui)
 
+		var bought := [false]
 		var buy_btn := Button.new()
+		buy_btn.custom_minimum_size = Vector2(180, 40)
 		buy_btn.text = "Buy (%d Souls)" % price
 		buy_btn.disabled = GameStateNode.souls < price
+		refresh_all_affordability.append(func():
+			if not bought[0]:
+				buy_btn.disabled = GameStateNode.souls < price
+		)
 		buy_btn.pressed.connect(func():
-			if GameStateNode.souls >= price:
+			if GameStateNode.souls >= price and not bought[0]:
+				bought[0] = true
 				Sfx.play("buy")
 				GameStateNode.souls -= price
 				GameStateNode.add_card_to_deck(c)
 				buy_btn.disabled = true
 				buy_btn.text = "Purchased"
-				title.text = "SHOP — Soul Merchant  (%d Souls  •  HP %d/%d)" % [GameStateNode.souls, GameStateNode.current_hp, GameStateNode.max_hp]
-				_refresh_status()
+				sync_shop_ui.call()
 		)
 		col.add_child(buy_btn)
 		cards_row.add_child(col)
 
-	var services := HBoxContainer.new()
-	services.alignment = BoxContainer.ALIGNMENT_CENTER
-	services.add_theme_constant_override("separation", 20)
-	vb.add_child(services)
+	# Right stall: Merchant Services
+	var right_panel := PanelContainer.new()
+	right_panel.custom_minimum_size = Vector2(300, 0)
+	right_panel.add_theme_stylebox_override("panel", cp_st.duplicate())
+	main_row.add_child(right_panel)
 
-	var heal_price := 26 if has_scales else 35
+	var services := VBoxContainer.new()
+	services.add_theme_constant_override("separation", 14)
+	services.alignment = BoxContainer.ALIGNMENT_CENTER
+	right_panel.add_child(services)
+
+	var srv_hdr := Label.new()
+	srv_hdr.theme_type_variation = &"SubtitleLabel"
+	srv_hdr.text = "SERVICES"
+	srv_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	srv_hdr.modulate = Color(1.0, 0.88, 0.45)
+	services.add_child(srv_hdr)
+
+	var heal_price := 34 if has_scales else 45
+	var heal_used := [false]
 	var heal_btn := Button.new()
+	heal_btn.custom_minimum_size = Vector2(0, 48)
 	heal_btn.text = "Heal +20 HP (%d Souls)" % heal_price
 	heal_btn.disabled = GameStateNode.souls < heal_price or GameStateNode.current_hp >= GameStateNode.max_hp
+	refresh_all_affordability.append(func():
+		if not heal_used[0]:
+			heal_btn.disabled = GameStateNode.souls < heal_price or GameStateNode.current_hp >= GameStateNode.max_hp
+	)
 	heal_btn.pressed.connect(func():
-		if GameStateNode.souls >= heal_price:
+		if GameStateNode.souls >= heal_price and not heal_used[0]:
+			heal_used[0] = true
 			Sfx.play("heal")
 			GameStateNode.souls -= heal_price
 			GameStateNode.current_hp = mini(GameStateNode.max_hp, GameStateNode.current_hp + 20)
 			heal_btn.disabled = true
 			heal_btn.text = "Healed!"
-			title.text = "SHOP — Soul Merchant  (%d Souls  •  HP %d/%d)" % [GameStateNode.souls, GameStateNode.current_hp, GameStateNode.max_hp]
-			_refresh_status()
+			sync_shop_ui.call()
 	)
 	services.add_child(heal_btn)
 
-	var shop_relics: Array = _RelicLib.pick_random_relics(1, GameStateNode.relics)
-	if shop_relics.size() > 0:
-		var sr = shop_relics[0]
-		var rprice: int = _RelicLib.get_shop_price(sr, has_scales)
-		var rel_btn := Button.new()
-		rel_btn.text = "Relic: %s (%d Souls)" % [sr.name, rprice]
-		rel_btn.tooltip_text = "%s (%s): %s" % [sr.name, sr.rarity, sr.description]
-		rel_btn.disabled = GameStateNode.souls < rprice
-		rel_btn.pressed.connect(func():
-			if GameStateNode.souls >= rprice:
-				Sfx.play("buy")
-				GameStateNode.souls -= rprice
-				GameStateNode.add_relic(sr.id)
-				rel_btn.disabled = true
-				rel_btn.text = "Relic Acquired!"
-				title.text = "SHOP — Soul Merchant  (%d Souls  •  HP %d/%d)" % [GameStateNode.souls, GameStateNode.current_hp, GameStateNode.max_hp]
-				_refresh_status()
-		)
-		services.add_child(rel_btn)
-
-	var purge_price := 38 if has_scales else 50
+	var purge_price := 49 if has_scales else 65
 	var purge_btn := Button.new()
+	purge_btn.custom_minimum_size = Vector2(0, 48)
 	purge_btn.text = "Remove a Card (%d Souls)" % purge_price
 	purge_btn.disabled = GameStateNode.souls < purge_price or GameStateNode.deck.size() <= 5
+	refresh_all_affordability.append(func():
+		if purge_btn.text != "Card Removed!":
+			purge_btn.disabled = GameStateNode.souls < purge_price or GameStateNode.deck.size() <= 5
+	)
 	purge_btn.pressed.connect(func():
 		if GameStateNode.souls >= purge_price and GameStateNode.deck.size() > 5:
 			_open_remove_card_picker(purge_price, purge_btn, title)
 	)
 	services.add_child(purge_btn)
+
+	# Bottom shelf: 3 Distinct Relics with full inline descriptions
+	var shop_relics: Array = _RelicLib.pick_random_relics(3, GameStateNode.relics)
+	if shop_relics.size() > 0:
+		var relics_panel := PanelContainer.new()
+		relics_panel.add_theme_stylebox_override("panel", cp_st.duplicate())
+		vb.add_child(relics_panel)
+
+		var rel_vbox := VBoxContainer.new()
+		rel_vbox.add_theme_constant_override("separation", 10)
+		relics_panel.add_child(rel_vbox)
+
+		var rel_hdr := Label.new()
+		rel_hdr.theme_type_variation = &"SubtitleLabel"
+		rel_hdr.text = "RELICS"
+		rel_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rel_hdr.modulate = Color(1.0, 0.88, 0.45)
+		rel_vbox.add_child(rel_hdr)
+
+		var rel_row := HBoxContainer.new()
+		rel_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		rel_row.add_theme_constant_override("separation", 16)
+		rel_vbox.add_child(rel_row)
+
+		for sr in shop_relics:
+			var rprice: int = _RelicLib.get_shop_price(sr, has_scales)
+			var rel_card := PanelContainer.new()
+			rel_card.custom_minimum_size = Vector2(340, 0)
+			var rc_st := StyleBoxFlat.new()
+			rc_st.bg_color = Color(0.12, 0.08, 0.15, 0.94)
+			rc_st.border_color = sr.color
+			rc_st.set_border_width_all(2)
+			rc_st.set_corner_radius_all(8)
+			rc_st.content_margin_left = 14
+			rc_st.content_margin_right = 14
+			rc_st.content_margin_top = 10
+			rc_st.content_margin_bottom = 10
+			rel_card.add_theme_stylebox_override("panel", rc_st)
+			rel_row.add_child(rel_card)
+
+			var rvb := VBoxContainer.new()
+			rvb.add_theme_constant_override("separation", 8)
+			rel_card.add_child(rvb)
+
+			var r_top := Label.new()
+			r_top.text = "%s  %s  [%s]" % [sr.glyph, sr.name, sr.rarity]
+			r_top.add_theme_font_size_override("font_size", 17)
+			r_top.modulate = sr.color.lightened(0.25)
+			rvb.add_child(r_top)
+
+			var r_desc := Label.new()
+			r_desc.text = sr.description
+			r_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			r_desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			r_desc.add_theme_font_size_override("font_size", 14)
+			r_desc.modulate = Color(0.90, 0.86, 0.80)
+			rvb.add_child(r_desc)
+
+			var r_bought := [false]
+			var rel_btn := Button.new()
+			rel_btn.custom_minimum_size = Vector2(0, 38)
+			rel_btn.text = "Buy Relic (%d Souls)" % rprice
+			rel_btn.disabled = GameStateNode.souls < rprice
+			refresh_all_affordability.append(func():
+				if not r_bought[0]:
+					rel_btn.disabled = GameStateNode.souls < rprice
+			)
+			rel_btn.pressed.connect(func():
+				if GameStateNode.souls >= rprice and not r_bought[0]:
+					r_bought[0] = true
+					Sfx.play("buy")
+					GameStateNode.souls -= rprice
+					GameStateNode.add_relic(sr.id)
+					rel_btn.disabled = true
+					rel_btn.text = "Relic Acquired!"
+					sync_shop_ui.call()
+			)
+			rvb.add_child(rel_btn)
 
 	var leave_btn := Button.new()
 	leave_btn.theme_type_variation = &"AccentButton"

@@ -117,6 +117,10 @@ static func get_all_relics() -> Array:
 		_r(&"iron_shackle", "Iron Shackle", "Punishment: Shuffle 1 Burden into your draw pile each combat.", "Event", "Event", "⛨", Color(0.58, 0.54, 0.62)),
 		_r(&"wretched_brand", "Wretched Brand", "Punishment: Start every combat with 1 Vulnerable.", "Event", "Event", "✕", Color(0.88, 0.30, 0.46)),
 		_r(&"ash_crown", "Ashen Crown", "Gain +12 Max HP immediately and start combat with +3 Thorns.", "Event", "Event", "♔", Color(0.90, 0.74, 0.52)),
+		# Playstyle-warping Forbidden relics
+		_r(&"broken_pendulum", "Chronos' Broken Pendulum", "Weight 3+ cards count as Weight 0 for Turn Order; Weight 0-1 cards count as Weight 3. +1 Energy on Turn 1.", "Forbidden", "General", "⧗", Color(0.56, 0.88, 1.0)),
+		_r(&"pact_third_sin", "Pact of the Third Sin", "Drafts may offer ANY Sin. Playing a card of a different Sin than your last this turn grants +2 Shield and +2 next Attack damage.", "Forbidden", "General", "❖", Color(0.88, 0.46, 0.98)),
+		_r(&"gravity_anchor", "Gravity Anchor", "All cards gain +1 Range. Pushing/Pulling an enemy deals 4 dmg (8 on hazard or collision). Cannot play Movement cards.", "Forbidden", "General", "⚓", Color(0.68, 0.58, 0.96)),
 	]
 
 static func get_all_virtues() -> Array:
@@ -174,12 +178,12 @@ static func pick_random_virtues(count: int, owned_ids: Array[StringName] = []) -
 	return out
 
 static func get_shop_price(rel: Resource, has_gilded_scales: bool = false) -> int:
-	var base := 60
+	var base := 75
 	if rel != null:
 		match rel.rarity:
-			"Rare": base = 95
-			"Forbidden": base = 135
-			_: base = 60
+			"Rare": base = 115
+			"Forbidden": base = 160
+			_: base = 75
 	if has_gilded_scales:
 		base = int(round(float(base) * 0.75))
 	return base

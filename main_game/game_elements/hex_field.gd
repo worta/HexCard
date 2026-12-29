@@ -629,16 +629,22 @@ func push_unit(unit: Node, from_cell: Vector2i, distance: int) -> void:
 			best_dot = dot
 			best_dir = d
 	var curr: Vector2i = unit.board_pos
+	var moved_any := false
+	var hit_hazard_or_wall := false
 	for _i in range(distance):
 		if not is_instance_valid(unit) or unit.hp <= 0:
 			break
 		var nxt := curr + best_dir
 		if has_cell(nxt) and not is_cell_occupied(nxt):
 			curr = nxt
+			moved_any = true
+			if int(tile_objects.get(curr, TileObject.NONE)) in [TileObject.EMBER_PIT, TileObject.CURSED_MIRE, TileObject.ABYSS_PIT, TileObject.BOMB_KEG]:
+				hit_hazard_or_wall = true
 			if unit.has_method("move_to_cell"):
 				unit.move_to_cell(curr)
 				_apply_hazard_on_entry(unit, curr)
 		elif has_cell(nxt) and is_blocking_object(nxt):
+			hit_hazard_or_wall = true
 			# Shatter Cracked Pillar for heavy collision + rubble AoE!
 			tile_objects.erase(nxt)
 			if unit.has_method("take_damage"):
@@ -650,14 +656,19 @@ func push_unit(unit: Node, from_cell: Vector2i, distance: int) -> void:
 			queue_redraw()
 			break
 		else:
+			hit_hazard_or_wall = true
 			if unit.has_method("take_damage"):
 				unit.take_damage(3) # Wall/unit collision bonus!
 			break
+	if (moved_any or hit_hazard_or_wall) and is_instance_valid(unit) and unit.hp > 0:
+		_apply_gravity_anchor_slam(unit, hit_hazard_or_wall)
 
 func pull_unit(unit: Node, toward_cell: Vector2i, distance: int) -> void:
 	if unit == null or not is_instance_valid(unit):
 		return
 	var curr: Vector2i = unit.board_pos
+	var moved_any := false
+	var hit_hazard := false
 	for _i in range(distance):
 		if not is_instance_valid(unit) or unit.hp <= 0:
 			break
@@ -674,9 +685,25 @@ func pull_unit(unit: Node, toward_cell: Vector2i, distance: int) -> void:
 		if best_step == curr:
 			break
 		curr = best_step
+		moved_any = true
+		if int(tile_objects.get(curr, TileObject.NONE)) in [TileObject.EMBER_PIT, TileObject.CURSED_MIRE, TileObject.ABYSS_PIT, TileObject.BOMB_KEG]:
+			hit_hazard = true
 		if unit.has_method("move_to_cell"):
 			unit.move_to_cell(curr)
 			_apply_hazard_on_entry(unit, curr)
+	if moved_any and is_instance_valid(unit) and unit.hp > 0:
+		_apply_gravity_anchor_slam(unit, hit_hazard)
+
+func _apply_gravity_anchor_slam(unit: Node, hit_hazard_or_wall: bool) -> void:
+	if unit == null or not is_instance_valid(unit) or unit.get("is_player") == true:
+		return
+	if not GameStateNode.has_relic(&"gravity_anchor"):
+		return
+	var dmg := 8 if hit_hazard_or_wall else 4
+	if unit.has_method("_spawn_floating_text"):
+		unit._spawn_floating_text("ANCHOR -%d" % dmg, Color(0.68, 0.58, 0.96))
+	if unit.has_method("take_damage"):
+		unit.take_damage(dmg)
 
 func swap_units(a: Node, b: Node) -> void:
 	if a == null or b == null or not is_instance_valid(a) or not is_instance_valid(b):

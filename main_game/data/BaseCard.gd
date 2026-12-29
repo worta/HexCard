@@ -176,7 +176,7 @@ func get_valid_cells_for_mode(caster: Unit, board: HexField, use_alt: bool) -> A
 			return self_only
 		return []
 	var rng := eff.get_range()
-	if caster != null and eff.target_type.type == TargetType.TargetCategory.ENEMY:
+	if caster != null and not eff.target_type.movement and eff.target_type.type in [TargetType.TargetCategory.ENEMY, TargetType.TargetCategory.ALLY, TargetType.TargetCategory.UNIT, TargetType.TargetCategory.ANY_HEX]:
 		rng += caster.bonus_range
 	return eff.target_type.get_valid_cells(caster, board, rng)
 

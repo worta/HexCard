@@ -43,6 +43,7 @@ func _ready() -> void:
 	_test_moral_meter_and_virtue_anti_corruption()
 	_test_pull_across_abyss_and_relic_tweaks()
 	_test_enemy_virtue_strength_and_bonus_range()
+	_test_playstyle_warping_relics()
 	print("=== Result: %d passed, %d failed ===" % [_passed, _failed])
 	get_tree().quit(0 if _failed == 0 else 1)
 
@@ -564,3 +565,73 @@ func _test_enemy_virtue_strength_and_bonus_range() -> void:
 	target.free()
 	enemy.free()
 	hf.free()
+
+func _test_playstyle_warping_relics() -> void:
+	GameStateNode.reset_run("Cinder Zealot", Card.Sin.WRATH)
+	_assert(GameStateNode.get_allowed_draft_sins().size() > 0, "Normal run restricts draft sins")
+	GameStateNode.add_relic(&"pact_third_sin")
+	_assert(GameStateNode.get_allowed_draft_sins().is_empty(), "Pact of the Third Sin unlocks ALL sins in drafts")
+
+	GameStateNode.add_relic(&"gravity_anchor")
+	var hf := HexField.new()
+	hf.generate_board(3)
+	var e := Unit.new()
+	e.is_player = false
+	e.max_hp = 30
+	e.hp = 30
+	e.board = hf
+	e.board_pos = Vector2i(1, 0)
+	hf.register_unit(e, Vector2i(1, 0))
+	hf.push_unit(e, Vector2i.ZERO, 1)
+	_assert(e.hp == 26, "Gravity Anchor deals 4 slam damage on open-hex push (30 -> %d)" % e.hp)
+	hf.tile_objects[Vector2i(1, 0)] = HexField.TileObject.CURSED_MIRE
+	hf.pull_unit(e, Vector2i.ZERO, 1)
+	_assert(e.hp == 18, "Gravity Anchor deals 8 slam damage when pulled onto a hazard (26 -> %d)" % e.hp)
+	e.free()
+	hf.free()
+
+	var pend := RelicLibrary.get_relic_by_id(&"broken_pendulum")
+	_assert(pend != null and pend.rarity == "Forbidden", "Chronos' Broken Pendulum exists as Forbidden relic")
+
+	# Ally targeting + intent badge bonus_range
+	var hf2 := HexField.new()
+	hf2.generate_board(3)
+	var caster_u := Unit.new()
+	caster_u.is_player = true
+	caster_u.bonus_range = 1
+	caster_u.board = hf2
+	caster_u.board_pos = Vector2i.ZERO
+	var ally_u := Unit.new()
+	ally_u.is_player = true
+	ally_u.board = hf2
+	ally_u.board_pos = Vector2i(2, 0)
+	hf2.register_unit(caster_u, Vector2i.ZERO)
+	hf2.register_unit(ally_u, Vector2i(2, 0))
+	var ally_tt := TargetType.new()
+	ally_tt.type = TargetType.TargetCategory.ALLY
+	ally_tt.cell_range = 1
+	var shield_eff := ShieldEffect.new()
+	shield_eff.target_type = ally_tt
+	var ally_card := Card.new()
+	ally_card.effects = [shield_eff]
+	var ally_cells := ally_card.get_valid_cells(caster_u, hf2)
+	_assert(Vector2i(2, 0) in ally_cells, "TargetCategory.ALLY respects bonus_range=+1")
+
+	var e_rng_u := Unit.new()
+	e_rng_u.is_player = false
+	e_rng_u.bonus_range = 1
+	var e_atk := DamageEffect.new()
+	e_atk.target_type = TargetType.make_enemy(1)
+	var e_card := Card.new()
+	e_card.effects = [e_atk]
+	var badges := CombatEnemyAI.get_card_intent_badges(e_card, e_rng_u)
+	var has_rng_2 := false
+	for b in badges:
+		if str(b.get("text", "")) == "RNG 2":
+			has_rng_2 = true
+	_assert(has_rng_2, "Enemy intent badges include bonus_range=+1 (RNG 2)")
+	caster_u.free()
+	ally_u.free()
+	e_rng_u.free()
+	hf2.free()
+	GameStateNode.reset_run("Cinder Zealot")

@@ -138,7 +138,7 @@ func _make_level(
 	l.is_boss = boss
 	l.board_radius = radius
 	l.enemy_configs = enemies
-	l.reward_souls = 75 if boss else 35 + act_num * 5
+	l.reward_souls = 60 if boss else 28 + act_num * 4
 	return l
 
 static func get_primary_sin_for_character(character_name: String) -> int:
@@ -153,7 +153,7 @@ static func get_primary_sin_for_character(character_name: String) -> int:
 		_: return -1
 
 func get_allowed_draft_sins() -> Array[int]:
-	if selected_character_name == "Apostate":
+	if selected_character_name == "Apostate" or has_relic(&"pact_third_sin"):
 		return []
 	var out: Array[int] = []
 	var prim := get_primary_sin_for_character(selected_character_name)

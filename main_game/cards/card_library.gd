@@ -146,7 +146,7 @@ static func create_all_draftable_cards() -> Array[Card]:
 		# CROSS-SIN SYNERGY PACK (Lust×Greed, Gluttony×Wrath, Greed×Pride)
 		# Lust × Greed (Featherweight Tempo)
 		make_card("Velvet Heist", 0, [Card.Sin.LUST, Card.Sin.GREED], [Fx.draw(1), Fx.energy(1), Fx.move(2)], "Take the purse, leave only a breeze.", "Common", &"velvet_heist", 0),
-		make_card("Dancer's Cutpurse", 1, [Card.Sin.LUST, Card.Sin.GREED], [Fx.soul_damage(5, 1, 1, 15, 0, 12), Fx.move(2)], "A kiss to the pocket, a step out of reach.", "Rare", &"dancers_cutpurse", 0),
+		make_card("Dancer's Cutpurse", 1, [Card.Sin.LUST, Card.Sin.GREED], [Fx.soul_damage(5, 1, 1, 20, 0, 12), Fx.move(2)], "A kiss to the pocket, a step out of reach.", "Rare", &"dancers_cutpurse", 0),
 		make_card("Silver Slip", 0, [Card.Sin.LUST, Card.Sin.GREED], [Fx.elusive(1), Fx.shield(4, 0, 0, 0, 2), Fx.draw(1)], "Too sleek to hold, too expensive to chase.", "Rare", &"silver_slip", 0),
 		# Gluttony × Wrath (Blood Feast)
 		make_card("Blood Feast", 1, [Card.Sin.GLUTTONY, Card.Sin.WRATH], [Fx.self_damage(4), Fx.strength(2, Effect.Duration.THIS_COMBAT), Fx.temp_hp(10)], "Drink your own fury and grow twice as wide.", "Common", &"blood_feast", 2),
@@ -154,8 +154,8 @@ static func create_all_draftable_cards() -> Array[Card]:
 		make_card("Ravenous Frenzy", 1, [Card.Sin.GLUTTONY, Card.Sin.WRATH], [Fx.devour(1, 0, 2, 1, 0), Fx.vulnerable(2, 2)], "Devour restraint; strike while they stagger.", "Forbidden", &"ravenous_frenzy", 1),
 		# Greed × Pride (Gilded Throne)
 		make_card("Gilded Throne", 1, [Card.Sin.GREED, Card.Sin.PRIDE], [Fx.shield(6), Fx.thorns(4), Fx.energy(1)], "Sit upon gold and dare the rabble to climb.", "Common", &"gilded_throne", 1),
-		make_card("Sovereign's Tax", 1, [Card.Sin.GREED, Card.Sin.PRIDE], [Fx.soul_damage(8, 3, 1, 10, 0, 15), Fx.vulnerable(2, 3)], "All below owe tribute—paid in blood or coin.", "Rare", &"sovereigns_tax", 1, [Fx.move(2)], "Step (2)"),
-		make_card("Royal Treasury", 2, [Card.Sin.GREED, Card.Sin.PRIDE], [Fx.soul_damage(16, 2, 2, 15, 0, 25, TargetType.AreaType.RADIUS, 1), Fx.temp_hp(10)], "Spend a kingdom's wrath and keep every coin.", "Forbidden", &"royal_treasury", 2),
+		make_card("Sovereign's Tax", 1, [Card.Sin.GREED, Card.Sin.PRIDE], [Fx.soul_damage(8, 3, 1, 15, 0, 15), Fx.vulnerable(2, 3)], "All below owe tribute—paid in blood or coin.", "Rare", &"sovereigns_tax", 1, [Fx.move(2)], "Step (2)"),
+		make_card("Royal Treasury", 2, [Card.Sin.GREED, Card.Sin.PRIDE], [Fx.soul_damage(16, 2, 1, 12, 0, 25, TargetType.AreaType.RADIUS, 1), Fx.temp_hp(10)], "Spend a kingdom's wrath and keep every coin.", "Forbidden", &"royal_treasury", 2),
 
 		# SIN-FLAVORED DRAW PACK (1 per Sin)
 		make_card("Siren's Beckon", 0, [Card.Sin.LUST], [Fx.draw(1), Fx.elusive(1), Fx.move(1), Fx.if_cond(ConditionalEffect.Condition.MOVED_THIS_TURN_AT_LEAST, [Fx.energy(1)], Card.Sin.LUST, 2)], "A teasing glance keeps you one step ahead.", "Common", &"sirens_beckon", 0),
@@ -228,11 +228,11 @@ static func create_all_draftable_cards() -> Array[Card]:
 		# GREED (ultra-light energy gain, draw, Souls-scaling & Bounty)
 		make_card("Gilded Tribute", 0, [Card.Sin.GREED], [Fx.energy(2), Fx.draw(1)], "Spend gold now, bleed later.", "Rare", &"gilded_tribute", 0),
 		make_card("Midas' Toll", 1, [Card.Sin.GREED], [Fx.damage(8, 2), Fx.energy(1)], "Everything has a price.", "Common", &"midas_toll", 1, [Fx.move(2)], "Step (2)", "res://assets/card_art/midas_toll.jpg"),
-		make_card("Gilded Knuckles", 1, [Card.Sin.GREED], [Fx.soul_damage(6, 1, 1, 15, 0, 0), Fx.if_cond(ConditionalEffect.Condition.DOMINANT_SIN, [Fx.damage(5, 1)], Card.Sin.GREED)], "Every coin adds weight to the fist.", "Common", &"gilded_knuckles", 1, [Fx.move(2)], "Step (2)"),
+		make_card("Gilded Knuckles", 1, [Card.Sin.GREED], [Fx.soul_damage(6, 1, 1, 20, 0, 0), Fx.if_cond(ConditionalEffect.Condition.DOMINANT_SIN, [Fx.damage(5, 1)], Card.Sin.GREED)], "Every coin adds weight to the fist.", "Common", &"gilded_knuckles", 1, [Fx.move(2)], "Step (2)"),
 		make_card("Soul Ransom", 1, [Card.Sin.GREED], [Fx.soul_damage(18, 3, 0, 15, 8, 0)], "Pay the ferryman to claim them early.", "Rare", &"soul_ransom", 1, [Fx.move(2)], "Step (2)"),
 		make_card("Collector's Cut", 1, [Card.Sin.GREED], [Fx.soul_damage(8, 2, 0, 15, 0, 12), Fx.if_cond(ConditionalEffect.Condition.LAST_CARD_WAS_SIN, [Fx.draw(1)], Card.Sin.LUST)], "A tidy profit on every fall.", "Common", &"collectors_cut", 1, [Fx.move(2)], "Step (2)"),
 		make_card("Sleight of Coin", 0, [Card.Sin.GREED], [Fx.draw(2), Fx.devour(1)], "Keep the glint; toss the dross.", "Common", &"sleight_of_coin", 0),
-		make_card("Hoarder's Toll", 2, [Card.Sin.GREED], [Fx.soul_damage(8, 2, 1, 10, 0, 20)], "Interest compounds in blood.", "Rare", &"hoarders_toll", 2, [Fx.move(2)], "Step (2)"),
+		make_card("Hoarder's Toll", 2, [Card.Sin.GREED], [Fx.soul_damage(8, 2, 1, 15, 0, 20)], "Interest compounds in blood.", "Rare", &"hoarders_toll", 2, [Fx.move(2)], "Step (2)"),
 		make_card("Golden Snare", 1, [Card.Sin.GREED, Card.Sin.LUST], [Fx.pull(2, 4), Fx.soul_damage(5, 4, 0, 15, 0, 10)], "Hook the prize before it slips away.", "Common", &"golden_snare", 1, [Fx.move(2)], "Step (2)"),
 		make_card("Midas' Reckoning", 2, [Card.Sin.GREED], [Fx.soul_damage(24, 2, 0, 15, 15, 15, TargetType.AreaType.RADIUS, 1)], "Buy the whole chamber in gold and ash.", "Forbidden", &"midas_reckoning", 2),
 
@@ -304,7 +304,7 @@ static func create_all_draftable_cards() -> Array[Card]:
 		make_card("World-Eater's Maw", 3, [Card.Sin.GLUTTONY], [Fx.pull(3, 4, TargetType.AreaType.RADIUS, 2), Fx.lifesteal_damage(18, 4, 50, TargetType.AreaType.RADIUS, 2), Fx.temp_hp(12)], "Why pick a morsel when the whole table fits?", "Forbidden", &"world_eaters_maw", 4),
 		make_card("Cataclysm of Ash", 3, [Card.Sin.WRATH], [Fx.damage(26, 3, 0, TargetType.AreaType.RADIUS, 2), Fx.burn(5, 3, TargetType.AreaType.RADIUS, 2), Fx.self_burn(2)], "Leave nothing standing—not even the floor.", "Forbidden", &"cataclysm_of_ash", 3),
 		make_card("Shattered Pantheon", 3, [Card.Sin.ENVY], [Fx.damage(18, 7, 0, TargetType.AreaType.ALL_IN_RANGE, 7), Fx.vulnerable(3, 7, TargetType.AreaType.ALL_IN_RANGE, 7), Fx.strength(2)], "If you cannot wear their crown, break every mirror in Hell.", "Forbidden", &"shattered_pantheon", 2),
-		make_card("Imperial Ransom", 3, [Card.Sin.GREED], [Fx.soul_damage(16, 3, 2, 10, 0, 25, TargetType.AreaType.RADIUS, 1), Fx.shield(16), Fx.draw(1)], "Every soul has a price; pay it in blood.", "Forbidden", &"imperial_ransom", 2),
+		make_card("Imperial Ransom", 3, [Card.Sin.GREED], [Fx.soul_damage(16, 3, 2, 15, 0, 25, TargetType.AreaType.RADIUS, 1), Fx.shield(16), Fx.draw(1)], "Every soul has a price; pay it in blood.", "Forbidden", &"imperial_ransom", 2),
 		make_card("Eon of Stone", 3, [Card.Sin.SLOTH], [Fx.shield(24, 0, 1, 14), Fx.thorns(6), Fx.damage(18, 2, 0, TargetType.AreaType.ALL_IN_RANGE, 2, 0, 0, 5, 1, 0, false, 1, 16)], "Wait long enough, and mountains fall on those who hurry.", "Forbidden", &"eon_of_stone", 6),
 		make_purist_pride_card("Coronation of One", 3, [Fx.damage(30, 3, 0, TargetType.AreaType.LINE, 5), Fx.push(3, 3, TargetType.AreaType.LINE, 5), Fx.strength(3), Fx.shield(14)], "Step aside, or become the carpet.", "Forbidden", &"coronation_of_one", 2),
 
@@ -338,8 +338,8 @@ static func create_all_draftable_cards() -> Array[Card]:
 		_make_mp_card("Unified Verdict", 2, [Card.Sin.PRIDE], [Fx.coop(CoopAllyEffect.Mode.VERDICT_PER_ALLY, "Deal 8 dmg (Rng 3) + 6 bonus dmg per ally within 3 hexes of you.", 3, 8, 6, 0, 0, 0, 0, 0, 0, 0, 0, true)], "Judged by the whole court.", "Forbidden", &"mp_unified_verdict", 3),
 		make_card("Hollow Exposure", 2, [Card.Sin.ENVY], [Fx.vulnerable(3, 4, TargetType.AreaType.RADIUS, 1), Fx.burn(3, 4, TargetType.AreaType.RADIUS, 1), Fx.draw(1)], "Lay bare every flaw at once.", "Forbidden", &"hollow_exposure", 2),
 		# Greed (3)
-		make_card("Gilded Dragnet", 1, [Card.Sin.GREED], [Fx.pull(2, 3, TargetType.AreaType.RADIUS, 1), Fx.soul_damage(4, 3, 1, 15, 0, 0, TargetType.AreaType.RADIUS, 1)], "Every stray debtor gets hauled in.", "Rare", &"gilded_dragnet", 2),
-		make_card("Coin Tempest", 2, [Card.Sin.GREED], [Fx.soul_damage(9, 2, 2, 15, 0, 0, TargetType.AreaType.RING, 2)], "Shrapnel of gold ringing outward.", "Forbidden", &"coin_tempest", 2),
+		make_card("Gilded Dragnet", 1, [Card.Sin.GREED], [Fx.pull(2, 3, TargetType.AreaType.RADIUS, 1), Fx.soul_damage(4, 3, 1, 20, 0, 0, TargetType.AreaType.RADIUS, 1)], "Every stray debtor gets hauled in.", "Rare", &"gilded_dragnet", 2),
+		make_card("Coin Tempest", 2, [Card.Sin.GREED], [Fx.soul_damage(9, 2, 1, 12, 0, 0, TargetType.AreaType.RING, 2)], "Shrapnel of gold ringing outward.", "Forbidden", &"coin_tempest", 2),
 		make_card("Taxing Gale", 1, [Card.Sin.GREED], [Fx.damage(5, 2, 0, TargetType.AreaType.CONE, 1), Fx.push(2, 2, TargetType.AreaType.CONE, 1)], "Shove the crowd into the pit.", "Common", &"taxing_gale", 2),
 		# Sloth (3)
 		make_card("Tectonic Ripple", 2, [Card.Sin.SLOTH], [Fx.push(2, 2, TargetType.AreaType.RING, 2), Fx.damage(7, 2, 0, TargetType.AreaType.RING, 2)], "Let the ground itself demand space.", "Rare", &"tectonic_ripple", 4),

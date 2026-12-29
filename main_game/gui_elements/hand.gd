@@ -10,6 +10,7 @@ signal card_right_clicked(card_ui: CardUI, card: Card)
 var card_uis: Array[CardUI] = []
 var selected_ui: CardUI = null
 var _prev_card_ids: Array[int] = []
+var bonus_range: int = 0
 
 func display_hand(cards: Array[Card], current_energy: int, animate_new: bool = true) -> void:
 	for c in container.get_children():
@@ -20,7 +21,7 @@ func display_hand(cards: Array[Card], current_energy: int, animate_new: bool = t
 	var anim_idx := 0
 	for card in cards:
 		var ui := CardUI.new()
-		ui.setup(card, card.cost <= current_energy)
+		ui.setup(card, card.cost <= current_energy, bonus_range)
 		ui.clicked.connect(_on_card_clicked)
 		ui.right_clicked.connect(_on_card_right_clicked)
 		container.add_child(ui)

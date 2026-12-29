@@ -279,7 +279,8 @@ static func get_card_intent_badges(card: Card, owner_unit: Unit = null) -> Array
 			badges.append({"text": "SPC", "color": Color(0.76, 0.48, 0.98)})
 	var enemy_rng := card.get_enemy_target_range(false)
 	if enemy_rng > 0:
-		badges.append({"text": "RNG %d" % enemy_rng, "color": Color(0.86, 0.78, 0.56)})
+		var bonus_r := owner_unit.bonus_range if is_instance_valid(owner_unit) else 0
+		badges.append({"text": "RNG %d" % (enemy_rng + bonus_r), "color": Color(0.86, 0.78, 0.56)})
 	if badges.is_empty():
 		badges.append({"text": "SPC", "color": Color(0.65, 0.62, 0.60)})
 	return badges

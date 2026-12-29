@@ -20,6 +20,7 @@ var active_actor_peer: int = 1
 var _turn_seq_counter: int = 0
 var _last_card_cost: int = -1
 var _last_card_sins: Array[int] = []
+var _pact_next_atk_bonus: int = 0
 var _dmg_preview_layer: CanvasLayer = null
 var _dmg_preview_labels: Array[Label] = []
 var _initial_weights_applied: Dictionary = {}
@@ -903,10 +904,19 @@ func _setup_combat() -> void:
 		call_deferred("_advance_turn_order")
 
 func _get_hand_weight() -> int:
+	var invert := GameStateNode.has_relic(&"broken_pendulum")
 	var total := 0
 	for c in current_hand:
 		if c != null:
-			total += c.weight
+			if invert:
+				if c.weight >= 3:
+					total += 0
+				elif c.weight <= 1:
+					total += 3
+				else:
+					total += c.weight
+			else:
+				total += c.weight
 	return total
 
 func _start_player_turn(redraw_hand: bool = true) -> void:
@@ -918,6 +928,7 @@ func _start_player_turn(redraw_hand: bool = true) -> void:
 	unique_sins_this_turn.clear()
 	_sin_variety_triggered_this_turn = false
 	_exec_coin_triggered_this_turn = false
+	_pact_next_atk_bonus = 0
 	energy = max_energy + _saved_energy_for_next_turn
 	_saved_energy_for_next_turn = 0
 	double_next_card = false
@@ -928,6 +939,8 @@ func _start_player_turn(redraw_hand: bool = true) -> void:
 		if GameStateNode.has_relic(&"midas_coin") and GameStateNode.souls >= 40:
 			energy += 1
 		if GameStateNode.has_relic(&"cursed_coin"):
+			energy += 1
+		if GameStateNode.has_relic(&"broken_pendulum"):
 			energy += 1
 		if GameStateNode.has_virtue(&"virtue_asceticism"):
 			energy = maxi(1, energy - 1)
@@ -1181,6 +1194,10 @@ func _apply_combat_start_relics_and_virtues() -> void:
 			player.strength += 1
 		if GameStateNode.has_relic(&"ash_crown"):
 			player.thorns += 3
+		if GameStateNode.has_relic(&"gravity_anchor"):
+			player.bonus_range += 1
+		if hand != null:
+			hand.bonus_range = player.bonus_range
 
 	# Enemy-facing Relics & Virtues
 	var highest_hp_enemy: Unit = null
@@ -1356,6 +1373,9 @@ func _on_card_clicked(card_ui: CardUI, card: Card) -> void:
 	if not is_player_turn or combat_over:
 		return
 	if card == null:
+		return
+	if GameStateNode.has_relic(&"gravity_anchor") and card.is_movement_card():
+		hint_label.text = "Gravity Anchor prevents playing Movement cards!"
 		return
 	var eff_cost := maxi(0, card.cost - next_card_discount)
 	if eff_cost > energy:
@@ -1553,7 +1573,23 @@ func _on_hex_clicked(cell: Vector2i) -> void:
 func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt: bool, is_local_actor: bool) -> void:
 	if actor == null or not is_instance_valid(actor) or card == null:
 		return
+	var kind_pre := card.get_highlight_kind_for_mode(use_alt)
+	if is_local_actor and GameStateNode.has_relic(&"gravity_anchor") and kind_pre == &"move":
+		hint_label.text = "Gravity Anchor prevents Movement actions!"
+		return
+	if is_local_actor and GameStateNode.has_relic(&"pact_third_sin") and _last_card_cost >= 0 and not card.sins.is_empty() and card.sins != _last_card_sins:
+		actor.add_shield(2)
+		_pact_next_atk_bonus += 2
+		actor._spawn_floating_text("+2 SHD / +2 ATK", Color(0.88, 0.46, 0.98))
+	var applied_pact := 0
+	if is_local_actor and _pact_next_atk_bonus > 0 and kind_pre == &"attack":
+		applied_pact = _pact_next_atk_bonus
+		actor.strength += applied_pact
 	var ok := effect_handler.execute_card(card, actor, cell, hex_field, self, sins_played_this_turn, use_alt, unique_sins_this_turn.size())
+	if applied_pact > 0:
+		actor.strength -= applied_pact
+		if ok:
+			_pact_next_atk_bonus = 0
 	if not ok:
 		return
 	var is_mod_card := false
