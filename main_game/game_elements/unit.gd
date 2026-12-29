@@ -37,6 +37,7 @@ var _boss_turn_counter: int = 0
 var hexes_moved_this_turn: int = 0
 @export var attack_damage: int = 6
 @export var attack_range: int = 1
+@export var bonus_range: int = 0
 @export var move_steps: int = 2
 @export var base_turn_weight: int = 4
 @export var enemy_tier: int = EnemyTier.STANDARD

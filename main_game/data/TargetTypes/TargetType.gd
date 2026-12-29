@@ -40,7 +40,7 @@ func get_valid_cells(caster: Unit, board: HexField, range_override: int = -1) ->
 			else:
 				for c in board.get_cells_in_range(caster.board_pos, effective_range):
 					var u := board.get_unit_at(c)
-					if u is Unit and not u.is_player:
+					if u is Unit and u.is_player != caster.is_player:
 						result.append(c)
 		TargetCategory.ALLY:
 			result.append(caster.board_pos)

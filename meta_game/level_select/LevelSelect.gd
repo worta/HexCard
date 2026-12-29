@@ -1,11 +1,14 @@
 extends Control
 
+signal peek_closed
+
 const _RelicLib = preload("res://main_game/data/relic_library.gd")
 const _EventLib = preload("res://main_game/data/event_library.gd")
 const MoralMeter = preload("res://main_game/gui_elements/moral_meter.gd")
 
 @export var levels: Array[Level]
 var player: Player
+var peek_only: bool = false
 
 @onready var title_label: Label = $TopBar/HBox/Title
 @onready var status_label: Label = %StatusLabel
@@ -20,8 +23,15 @@ var act_nodes: Array[Dictionary] = []
 var moral_meter: Control = null
 
 func _ready():
-	deck_btn.pressed.connect(func(): EventBus.scene_change_requested.emit(Main.SCENES.DECK, {}))
-	title_btn.pressed.connect(func(): SaveManager.open_pause_menu(false))
+	if peek_only:
+		deck_btn.visible = false
+		title_btn.text = "Return to Combat"
+		title_btn.custom_minimum_size = Vector2(200, 44)
+		title_btn.theme_type_variation = &"AccentButton"
+		title_btn.pressed.connect(func(): peek_closed.emit())
+	else:
+		deck_btn.pressed.connect(func(): EventBus.scene_change_requested.emit(Main.SCENES.DECK, {}))
+		title_btn.pressed.connect(func(): SaveManager.open_pause_menu(false))
 
 	var top_hbox := get_node_or_null("TopBar/HBox") as HBoxContainer
 	if top_hbox != null:
@@ -479,6 +489,9 @@ func _add_map_legend() -> void:
 		hb.add_child(row)
 
 func _on_node_clicked(node: Dictionary) -> void:
+	if peek_only:
+		detail_label.text = "Read-only map preview during combat — click 'Return to Combat' to resume."
+		return
 	GameStateNode.active_node_name = node["id"]
 	var n_type: String = str(node["type"])
 	if NetworkManager.is_multiplayer:

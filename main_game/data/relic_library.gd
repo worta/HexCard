@@ -86,7 +86,7 @@ static func get_all_relics() -> Array:
 		_r(&"hourglass_ash", "Hourglass of Ash", "Conserve up to 1 unspent Energy into your next turn.", "Rare", "General", "⧖", Color(0.92, 0.78, 0.46)),
 		_r(&"spark_of_dawn", "Spark of Dawn", "Gain +2 Energy on Turn 1 of every combat.", "Common", "General", "⚡", Color(1.0, 0.88, 0.34)),
 		_r(&"tattered_tome", "Tattered Tome", "Draw 1 extra card on Turn 1 of every combat.", "Common", "General", "▤", Color(0.84, 0.76, 0.62)),
-		_r(&"loom_of_fate", "Loom of Fate", "Each turn, draw 1 extra card and devour 1 from hand.", "Rare", "General", "⌘", Color(0.76, 0.62, 0.96)),
+		_r(&"loom_of_fate", "Loom of Fate", "Each turn, draw 1 extra card and discard 1 chosen card from hand.", "Rare", "General", "⌘", Color(0.76, 0.62, 0.96)),
 		_r(&"heart_of_cinder", "Heart of Cinder", "Gain +10 Max HP immediately.", "Common", "General", "♥", Color(0.92, 0.32, 0.32)),
 		_r(&"crimson_vessel", "Crimson Vessel", "Heal to full HP and gain +15 Max HP immediately.", "Rare", "General", "❤", Color(0.96, 0.24, 0.28)),
 		_r(&"obsidian_buckler", "Obsidian Buckler", "Start every combat with +6 Shield.", "Common", "General", "⛊", Color(0.45, 0.78, 0.96)),
@@ -128,7 +128,7 @@ static func get_all_virtues() -> Array:
 		_r(&"virtue_patience", "Patience", "All enemies start combat with +5 Shield.", "Virtue", "Virtue", "⛨", Color(0.74, 0.86, 0.92), true),
 		_r(&"virtue_humility", "Humility", "All enemies deal +2 Attack Damage.", "Virtue", "Virtue", "▽", Color(0.94, 0.78, 0.78), true),
 		# Rule-bending hex-board Virtues (ARAM-Mayhem enemy-augment inspired)
-		_r(&"virtue_zeal", "Zeal", "All enemies start combat with +2 Burn (volatile fire aura).", "Virtue", "Virtue", "♨", Color(1.0, 0.62, 0.34), true),
+		_r(&"virtue_zeal", "Zeal", "You start combat with +3 Burn (penance of searing zeal).", "Virtue", "Virtue", "♨", Color(1.0, 0.62, 0.34), true),
 		_r(&"virtue_martyrdom", "Martyrdom", "All enemies start combat with +2 Thorns.", "Virtue", "Virtue", "⚶", Color(0.92, 0.64, 0.44), true),
 		_r(&"virtue_fortitude", "Fortitude", "Elites & Bosses start with +12 Temp HP and +2 Strength.", "Virtue", "Virtue", "◈", Color(0.98, 0.84, 0.56), true),
 		_r(&"virtue_vigilance", "Vigilance", "All enemies gain +1 Attack Range.", "Virtue", "Virtue", "◎", Color(0.84, 0.76, 0.98), true),

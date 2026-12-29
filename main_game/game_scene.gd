@@ -973,7 +973,7 @@ func _start_player_turn(redraw_hand: bool = true) -> void:
 	if draw_p > 0:
 		draw_cards(draw_p)
 	if GameStateNode.has_relic(&"loom_of_fate"):
-		exhaust_cards_from_hand(1)
+		_open_loom_discard_picker()
 	var move_p: int = active_powers.get(AddPowerEffect.PowerType.FREE_MOVE_EACH_TURN, 0)
 	if move_p > 0:
 		var free_step := CardLibrary.make_card("Fleet Step", 0, [Card.Sin.LUST], [Fx.move(move_p)], "Born of momentum.", "Common", &"fleet_step", 0)
@@ -1186,6 +1186,8 @@ func _apply_combat_start_relics_and_virtues() -> void:
 	var highest_hp_enemy: Unit = null
 	var closest_enemy: Unit = null
 	var closest_d := 99999
+	if GameStateNode.has_virtue(&"virtue_zeal") and is_instance_valid(player):
+		player.add_burn(3)
 	for e in enemies:
 		if not is_instance_valid(e) or e.hp <= 0:
 			continue
@@ -1195,14 +1197,14 @@ func _apply_combat_start_relics_and_virtues() -> void:
 		if GameStateNode.has_virtue(&"virtue_patience"):
 			e.add_shield(5)
 		if GameStateNode.has_virtue(&"virtue_humility"):
+			e.strength += 2
 			e.attack_damage += 2
 		if GameStateNode.has_virtue(&"virtue_diligence"):
 			e.base_turn_weight = maxi(1, e.base_turn_weight - 1)
-		if GameStateNode.has_virtue(&"virtue_zeal"):
-			e.add_burn(2)
 		if GameStateNode.has_virtue(&"virtue_martyrdom"):
 			e.thorns += 2
 		if GameStateNode.has_virtue(&"virtue_vigilance"):
+			e.bonus_range += 1
 			e.attack_range += 1
 		if GameStateNode.has_virtue(&"virtue_mercy"):
 			e.add_shield(8)
@@ -2030,45 +2032,19 @@ func _on_coop_full_state_synced(snapshot: Dictionary) -> void:
 	_refresh_hud()
 
 func _open_map_peek_overlay() -> void:
-	var vb := _create_overlay()
-	var hdr := Label.new()
-	hdr.theme_type_variation = &"HeaderLabel"
-	hdr.text = "ACT %d MAP  (Read-Only — Combat Paused)" % GameStateNode.current_act
-	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(hdr)
-
-	var lvl := level if level != null else GameStateNode.current_level
-	if lvl != null:
-		var boss_lbl := Label.new()
-		boss_lbl.text = "Act Boss: %s — %s" % [lvl.demon_name, lvl.description]
-		boss_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		boss_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		boss_lbl.add_theme_font_size_override("font_size", 18)
-		boss_lbl.modulate = Color(1.0, 0.88, 0.45)
-		vb.add_child(boss_lbl)
-
-	var info := Label.new()
-	info.text = "Nodes cleared this Act: %d / %d\nCurrent Node: %s" % [
-		GameStateNode.map_cleared_ids.size(),
-		maxi(1, GameStateNode.act_map_nodes.size()),
-		GameStateNode.active_node_name if GameStateNode.active_node_name != "" else "Combat",
-	]
-	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	info.add_theme_font_size_override("font_size", 18)
-	vb.add_child(info)
-
-	var close_btn := Button.new()
-	close_btn.theme_type_variation = &"AccentButton"
-	close_btn.text = "Return to Combat"
-	close_btn.custom_minimum_size = Vector2(240, 52)
-	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	close_btn.pressed.connect(func():
-		if overlay_layer != null and is_instance_valid(overlay_layer):
-			overlay_layer.queue_free()
-			overlay_layer = null
-			overlay_panel = null
+	var ls_scene := load("res://meta_game/level_select/LevelSelect.tscn") as PackedScene
+	if ls_scene == null:
+		return
+	var modal := CanvasLayer.new()
+	modal.layer = 25
+	add_child(modal)
+	var ls := ls_scene.instantiate()
+	ls.set("peek_only", true)
+	ls.connect("peek_closed", func():
+		if is_instance_valid(modal):
+			modal.queue_free()
 	)
-	vb.add_child(close_btn)
+	modal.add_child(ls)
 
 func _open_deck_peek_overlay() -> void:
 	var vb := _create_overlay()
@@ -3411,7 +3387,9 @@ func _set_hovered_enemy(enemy: Unit) -> void:
 			var max_rng := _hovered_intent_enemy.attack_range
 			for ec in _hovered_intent_enemy.enemy_hand:
 				if ec != null:
-					max_rng = maxi(max_rng, ec.get_enemy_target_range(false))
+					var cr := ec.get_enemy_target_range(false)
+					if cr > 0:
+						max_rng = maxi(max_rng, cr + _hovered_intent_enemy.bonus_range)
 			var atk_cells: Array[Vector2i] = []
 			for c in hex_field.cells.keys():
 				var d := hex_field.hex_distance(_hovered_intent_enemy.board_pos, c)
@@ -4209,7 +4187,116 @@ func _show_victory_overlay() -> void:
 		)
 		pact_row.add_child(pact_btn)
 
-	vbox.add_child(skip_btn)
+	var btn_bar := HBoxContainer.new()
+	btn_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_bar.add_theme_constant_override("separation", 18)
+	var deck_peek_btn := Button.new()
+	deck_peek_btn.theme_type_variation = &"SecondaryButton"
+	deck_peek_btn.text = "View Deck (%d)" % GameStateNode.deck.size()
+	deck_peek_btn.custom_minimum_size = Vector2(210, 48)
+	deck_peek_btn.pressed.connect(_open_deck_peek_modal)
+	btn_bar.add_child(deck_peek_btn)
+	btn_bar.add_child(skip_btn)
+	vbox.add_child(btn_bar)
+
+func _open_deck_peek_modal() -> void:
+	var modal := CanvasLayer.new()
+	modal.layer = 25
+	add_child(modal)
+	var dimmer := ColorRect.new()
+	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dimmer.color = Color(0.02, 0.01, 0.03, 0.86)
+	dimmer.mouse_filter = Control.MOUSE_FILTER_STOP
+	modal.add_child(dimmer)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal.add_child(center)
+	var panel := PanelContainer.new()
+	panel.theme_type_variation = &"OverlayPanel"
+	panel.custom_minimum_size = Vector2(1060, 620)
+	center.add_child(panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	panel.add_child(vb)
+	var hdr := Label.new()
+	hdr.theme_type_variation = &"HeaderLabel"
+	hdr.text = "RUN DECK (%d cards)  •  Dominant Sin: %s" % [GameStateNode.deck.size(), GameStateNode.get_dominant_sin_name()]
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(hdr)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(980, 460)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	scroll.add_child(grid)
+	for c in GameStateNode.deck:
+		if c == null:
+			continue
+		var cui := CardUI.new()
+		cui.setup(c, true)
+		grid.add_child(cui)
+	var close_btn := Button.new()
+	close_btn.theme_type_variation = &"AccentButton"
+	close_btn.text = "Back to Rewards"
+	close_btn.custom_minimum_size = Vector2(240, 48)
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close_btn.pressed.connect(func(): modal.queue_free())
+	vb.add_child(close_btn)
+
+func _open_loom_discard_picker() -> void:
+	if current_hand.is_empty():
+		return
+	if DisplayServer.get_name() == "headless":
+		var c: Card = current_hand.pop_back()
+		if c != null:
+			discard_pile.append(c)
+		return
+	var modal := CanvasLayer.new()
+	modal.layer = 22
+	add_child(modal)
+	var dimmer := ColorRect.new()
+	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dimmer.color = Color(0.02, 0.01, 0.03, 0.80)
+	dimmer.mouse_filter = Control.MOUSE_FILTER_STOP
+	modal.add_child(dimmer)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal.add_child(center)
+	var panel := PanelContainer.new()
+	panel.theme_type_variation = &"OverlayPanel"
+	panel.custom_minimum_size = Vector2(960, 420)
+	center.add_child(panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 16)
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	panel.add_child(vb)
+	var hdr := Label.new()
+	hdr.theme_type_variation = &"HeaderLabel"
+	hdr.text = "LOOM OF FATE — Choose 1 card to discard"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(hdr)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	vb.add_child(row)
+	for c in current_hand:
+		if c == null:
+			continue
+		var cui := CardUI.new()
+		cui.setup(c, true)
+		cui.clicked.connect(func(_cu):
+			var idx := current_hand.find(c)
+			if idx >= 0:
+				current_hand.remove_at(idx)
+				discard_pile.append(c)
+			hand.display_hand(current_hand, energy)
+			_refresh_hud()
+			modal.queue_free()
+		)
+		row.add_child(cui)
 
 func _show_defeat_overlay() -> void:
 	end_turn_btn.disabled = true

@@ -175,7 +175,10 @@ func get_valid_cells_for_mode(caster: Unit, board: HexField, use_alt: bool) -> A
 			var self_only: Array[Vector2i] = [caster.board_pos]
 			return self_only
 		return []
-	return eff.target_type.get_valid_cells(caster, board, eff.get_range())
+	var rng := eff.get_range()
+	if caster != null and eff.target_type.type == TargetType.TargetCategory.ENEMY:
+		rng += caster.bonus_range
+	return eff.target_type.get_valid_cells(caster, board, rng)
 
 func get_valid_cells(caster: Unit, board: HexField) -> Array[Vector2i]:
 	return get_valid_cells_for_mode(caster, board, false)

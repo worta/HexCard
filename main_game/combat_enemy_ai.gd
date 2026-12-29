@@ -172,7 +172,7 @@ static func inspect_enemy_card(enemy: Unit, card: Card) -> Dictionary:
 		elif eff is UnshackledStrikeEffect:
 			var us := eff as UnshackledStrikeEffect
 			info["has_attack"] = true
-			info["range"] = 1
+			info["range"] = 1 + (enemy.bonus_range if is_instance_valid(enemy) else 0)
 			if is_instance_valid(enemy) and not enemy.has_shackles():
 				info["move_steps"] = maxi(int(info["move_steps"]), us.unleashed_move)
 				info["damage"] = int(info["damage"]) + us.unleashed_damage
@@ -183,9 +183,11 @@ static func inspect_enemy_card(enemy: Unit, card: Card) -> Dictionary:
 			var de := eff as DamageEffect
 			info["has_attack"] = true
 			info["damage"] = int(info["damage"]) + (de.amount * maxi(1, de.hits))
-			info["range"] = de.get_range()
-		elif not eff.is_self_effect() and eff.get_range() > int(info["range"]):
-			info["range"] = eff.get_range()
+			info["range"] = de.get_range() + (enemy.bonus_range if is_instance_valid(enemy) else 0)
+		elif not eff.is_self_effect() and eff.get_range() > 0:
+			var er := eff.get_range() + (enemy.bonus_range if (is_instance_valid(enemy) and eff.target_type != null and eff.target_type.type == TargetType.TargetCategory.ENEMY) else 0)
+			if er > int(info["range"]):
+				info["range"] = er
 	return info
 
 static func apply_boss_turn_scaling(enemy: Unit, hint_label: Label) -> void:

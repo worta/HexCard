@@ -630,9 +630,14 @@ func push_unit(unit: Node, from_cell: Vector2i, distance: int) -> void:
 			best_dir = d
 	var curr: Vector2i = unit.board_pos
 	for _i in range(distance):
+		if not is_instance_valid(unit) or unit.hp <= 0:
+			break
 		var nxt := curr + best_dir
 		if has_cell(nxt) and not is_cell_occupied(nxt):
 			curr = nxt
+			if unit.has_method("move_to_cell"):
+				unit.move_to_cell(curr)
+				_apply_hazard_on_entry(unit, curr)
 		elif has_cell(nxt) and is_blocking_object(nxt):
 			# Shatter Cracked Pillar for heavy collision + rubble AoE!
 			tile_objects.erase(nxt)
@@ -648,20 +653,19 @@ func push_unit(unit: Node, from_cell: Vector2i, distance: int) -> void:
 			if unit.has_method("take_damage"):
 				unit.take_damage(3) # Wall/unit collision bonus!
 			break
-	if curr != unit.board_pos and unit.has_method("move_to_cell"):
-		unit.move_to_cell(curr)
-		_apply_hazard_on_entry(unit, curr)
 
 func pull_unit(unit: Node, toward_cell: Vector2i, distance: int) -> void:
 	if unit == null or not is_instance_valid(unit):
 		return
 	var curr: Vector2i = unit.board_pos
 	for _i in range(distance):
+		if not is_instance_valid(unit) or unit.hp <= 0:
+			break
 		var best_step := curr
 		var best_d := hex_distance(curr, toward_cell)
 		for d in DIRS:
 			var n := curr + d
-			if not has_cell(n) or is_cell_occupied(n):
+			if not has_cell(n) or is_cell_occupied(n) or is_blocking_object(n):
 				continue
 			var nd := hex_distance(n, toward_cell)
 			if nd < best_d:
@@ -670,9 +674,9 @@ func pull_unit(unit: Node, toward_cell: Vector2i, distance: int) -> void:
 		if best_step == curr:
 			break
 		curr = best_step
-	if curr != unit.board_pos and unit.has_method("move_to_cell"):
-		unit.move_to_cell(curr)
-		_apply_hazard_on_entry(unit, curr)
+		if unit.has_method("move_to_cell"):
+			unit.move_to_cell(curr)
+			_apply_hazard_on_entry(unit, curr)
 
 func swap_units(a: Node, b: Node) -> void:
 	if a == null or b == null or not is_instance_valid(a) or not is_instance_valid(b):

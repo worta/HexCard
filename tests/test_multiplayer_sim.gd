@@ -41,6 +41,8 @@ func _ready() -> void:
 	_test_deck_pile_widget_and_turn_order()
 	_test_thorns_decay_on_hp_damage()
 	_test_moral_meter_and_virtue_anti_corruption()
+	_test_pull_across_abyss_and_relic_tweaks()
+	_test_enemy_virtue_strength_and_bonus_range()
 	print("=== Result: %d passed, %d failed ===" % [_passed, _failed])
 	get_tree().quit(0 if _failed == 0 else 1)
 
@@ -514,3 +516,51 @@ func _test_moral_meter_and_virtue_anti_corruption() -> void:
 	GameStateNode.shift_corruption(7)
 	_assert(GameStateNode.corruption == 5 and GameStateNode.get_moral_label() == "Corrupted", "Corruption +7 shifts Moral Meter to Corrupted")
 	GameStateNode.reset_run("Cinder Zealot")
+
+func _test_pull_across_abyss_and_relic_tweaks() -> void:
+	var hf := HexField.new()
+	hf.generate_board(2)
+	hf.tile_objects[Vector2i(1, 0)] = HexField.TileObject.ABYSS_PIT
+	var u := Unit.new()
+	u.max_hp = 20
+	u.hp = 20
+	u.board = hf
+	u.board_pos = Vector2i(2, 0)
+	hf.register_unit(u, Vector2i(2, 0))
+	hf.pull_unit(u, Vector2i(0, 0), 2)
+	_assert(u.hp == 0 and u.board_pos == Vector2i(1, 0), "Pulling 2 hexes across ABYSS_PIT kills unit on step 1 instead of teleporting over pit")
+	u.free()
+	hf.free()
+
+	var loom := RelicLibrary.get_relic_by_id(&"loom_of_fate")
+	_assert(loom != null and "discard 1 chosen" in loom.description, "Loom of Fate uses targeted discard instead of devour")
+	var zeal := RelicLibrary.get_relic_by_id(&"virtue_zeal")
+	_assert(zeal != null and "+3 Burn" in zeal.description and "You start combat" in zeal.description, "Zeal grants player +3 Burn at combat start")
+
+func _test_enemy_virtue_strength_and_bonus_range() -> void:
+	var hf := HexField.new()
+	hf.generate_board(3)
+	var enemy := Unit.new()
+	enemy.board = hf
+	enemy.board_pos = Vector2i.ZERO
+	enemy.bonus_range = 1
+	enemy.strength = 2
+	var imp_nip := EnemyEncounters.find_enemy_card_by_id(&"e_imp_nip")
+	var info := CombatEnemyAI.inspect_enemy_card(enemy, imp_nip)
+	_assert(int(info["range"]) == 2, "Vigilance bonus_range=+1 increases Range 1 enemy card to Range 2 (got %d)" % int(info["range"]))
+	var target := Unit.new()
+	target.is_player = true
+	target.max_hp = 20
+	target.hp = 20
+	target.board = hf
+	target.board_pos = Vector2i(2, 0)
+	hf.register_unit(target, Vector2i(2, 0))
+	var valid := imp_nip.get_valid_cells(enemy, hf)
+	_assert(Vector2i(2, 0) in valid, "get_valid_cells respects Unit.bonus_range=+1")
+	var ctx := EffectContext.new(enemy, hf, Vector2i(2, 0), null)
+	ctx.target_unit = target
+	imp_nip.effects[0].apply(ctx)
+	_assert(target.hp == 11, "Humility strength=+2 increases 7-dmg enemy card to 9 dmg (HP 20 -> %d)" % target.hp)
+	target.free()
+	enemy.free()
+	hf.free()
