@@ -2,6 +2,7 @@ extends Control
 
 const _RelicLib = preload("res://main_game/data/relic_library.gd")
 const _EventLib = preload("res://main_game/data/event_library.gd")
+const MoralMeter = preload("res://main_game/gui_elements/moral_meter.gd")
 
 @export var levels: Array[Level]
 var player: Player
@@ -16,10 +17,26 @@ var player: Player
 var overlay_layer: CanvasLayer = null
 var overlay_panel: PanelContainer = null
 var act_nodes: Array[Dictionary] = []
+var moral_meter: Control = null
 
 func _ready():
 	deck_btn.pressed.connect(func(): EventBus.scene_change_requested.emit(Main.SCENES.DECK, {}))
 	title_btn.pressed.connect(func(): SaveManager.open_pause_menu(false))
+
+	var top_hbox := get_node_or_null("TopBar/HBox") as HBoxContainer
+	if top_hbox != null:
+		moral_meter = MoralMeter.new()
+		top_hbox.add_child(moral_meter)
+		top_hbox.move_child(moral_meter, deck_btn.get_index())
+
+	if ResourceLoader.exists("res://assets/backgrounds/act_map_bg.jpg"):
+		var bg_tex := load("res://assets/backgrounds/act_map_bg.jpg") as Texture2D
+		var bg_node := get_node_or_null("Background") as TextureRect
+		if bg_tex != null and bg_node != null:
+			bg_node.texture = bg_tex
+			bg_node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			bg_node.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			bg_node.modulate = Color(0.84, 0.80, 0.86, 1.0)
 
 	if levels.is_empty():
 		levels = GameStateNode.levels
@@ -234,15 +251,16 @@ func _refresh_status() -> void:
 	var party_txt := ""
 	if NetworkManager.is_multiplayer and NetworkManager.roster.size() > 0:
 		party_txt = "  •  Party Ready %d/%d" % [NetworkManager.get_ready_count(), NetworkManager.roster.size()]
-	status_label.text = "%s  •  HP %d/%d  •  Souls %d  •  Corruption %d  •  Deck %d%s" % [
+	status_label.text = "%s  •  HP %d/%d  •  Souls %d  •  Deck %d%s" % [
 		GameStateNode.selected_character_name,
 		GameStateNode.current_hp,
 		GameStateNode.max_hp,
 		GameStateNode.souls,
-		GameStateNode.corruption,
 		GameStateNode.deck.size(),
 		party_txt,
 	]
+	if moral_meter != null and moral_meter.has_method("refresh"):
+		moral_meter.call("refresh")
 
 func _find_node(node_id: String) -> Dictionary:
 	for n in act_nodes:
@@ -281,29 +299,20 @@ func _build_map_nodes() -> void:
 
 	var unlocked := _get_unlocked_ids()
 
-	# Connecting branch lines
-	for node in act_nodes:
-		var cleared_from := GameStateNode.map_cleared_ids.has(node["id"])
-		var from_pos: Vector2 = node["pos"]
-		for next_id in node["next"]:
-			var target := _find_node(next_id)
-			if target.is_empty():
-				continue
-			var line := Line2D.new()
-			line.width = 4.5 if cleared_from else 3.0
-			var active_edge: bool = (GameStateNode.map_current_id == node["id"]) and (next_id in unlocked)
-			if active_edge:
-				line.default_color = Color(1.0, 0.88, 0.40, 0.95)
-			elif cleared_from:
-				line.default_color = Color(0.50, 0.85, 0.55, 0.65)
-			else:
-				line.default_color = Color(0.42, 0.32, 0.38, 0.55)
-			line.add_point(from_pos)
-			line.add_point(target["pos"])
-			line.z_index = 0
-			map_canvas.add_child(line)
+	# Curved cartography backdrop & Bezier branch paths
+	var bg_layer := _MapCartographyLayer.new()
+	bg_layer.act_nodes = act_nodes
+	bg_layer.unlocked_ids = unlocked
+	bg_layer.current_id = GameStateNode.map_current_id
+	bg_layer.cleared_ids = GameStateNode.map_cleared_ids
+	bg_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg_layer.z_index = 0
+	map_canvas.add_child(bg_layer)
 
 	# Node buttons with procedural skull / elite-skull / event / shop icons
+	var unlocked_ring_data: Array[Dictionary] = []
+	var current_pin_pos := Vector2(-9999, -9999)
 	for node in act_nodes:
 		var nid: String = node["id"]
 		var cleared := GameStateNode.map_cleared_ids.has(nid)
@@ -311,33 +320,43 @@ func _build_map_nodes() -> void:
 		var accent := _get_node_color(node)
 		var is_elite: bool = node["is_elite"]
 		var is_finale: bool = node["is_finale"]
+		if nid == GameStateNode.map_current_id:
+			current_pin_pos = node["pos"]
 
 		var sz := Vector2(150, 146) if is_finale else (Vector2(118, 118) if is_elite else Vector2(96, 96))
+		if is_unlocked:
+			unlocked_ring_data.append({"pos": node["pos"], "r": sz.x * 0.5 + 8.0, "color": accent})
+
 		var btn := Button.new()
 		btn.custom_minimum_size = sz
 		btn.size = sz
+		btn.pivot_offset = sz * 0.5
 		btn.position = node["pos"] - sz * 0.5
 		btn.z_index = 1
 
 		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0.16, 0.11, 0.16, 0.94) if is_unlocked else (Color(0.12, 0.20, 0.14, 0.88) if cleared else Color(0.10, 0.08, 0.11, 0.82))
-		st.border_color = Color(1.0, 0.90, 0.45) if is_unlocked else (Color(0.38, 0.85, 0.48) if cleared else accent.darkened(0.35))
-		st.border_width_left = 4 if is_unlocked else 2
-		st.border_width_right = 4 if is_unlocked else 2
-		st.border_width_top = 4 if is_unlocked else 2
-		st.border_width_bottom = 4 if is_unlocked else 2
-		st.corner_radius_top_left = int(sz.x * 0.5)
-		st.corner_radius_top_right = int(sz.x * 0.5)
-		st.corner_radius_bottom_left = int(sz.x * 0.5)
-		st.corner_radius_bottom_right = int(sz.x * 0.5)
+		st.bg_color = Color(0.18, 0.12, 0.18, 0.96) if is_unlocked else (Color(0.11, 0.19, 0.13, 0.90) if cleared else Color(0.08, 0.06, 0.10, 0.72))
+		st.border_color = Color(1.0, 0.90, 0.45) if is_unlocked else (Color(0.38, 0.85, 0.48) if cleared else accent.darkened(0.45))
+		st.border_width_left = 4 if (is_unlocked or is_finale) else 2
+		st.border_width_right = 4 if (is_unlocked or is_finale) else 2
+		st.border_width_top = 4 if (is_unlocked or is_finale) else 2
+		st.border_width_bottom = 4 if (is_unlocked or is_finale) else 2
+		var rad := 22 if is_elite else int(sz.x * 0.5)
+		st.corner_radius_top_left = rad
+		st.corner_radius_top_right = rad
+		st.corner_radius_bottom_left = rad
+		st.corner_radius_bottom_right = rad
 		btn.add_theme_stylebox_override("normal", st)
 
 		var hover_st := st.duplicate()
-		hover_st.bg_color = accent.darkened(0.45)
+		hover_st.bg_color = accent.darkened(0.42)
+		hover_st.border_color = Color(1.0, 0.96, 0.65)
 		btn.add_theme_stylebox_override("hover", hover_st)
 
 		var dis_st := st.duplicate()
 		btn.add_theme_stylebox_override("disabled", dis_st)
+		if not is_unlocked and not cleared:
+			btn.modulate = Color(0.75, 0.72, 0.78, 0.82)
 
 		# Inner icon
 		var icon := _NodeIcon.new()
@@ -352,20 +371,32 @@ func _build_map_nodes() -> void:
 		# Optional small label under the node
 		var lbl_txt: String = node["title"]
 		if cleared:
-			lbl_txt = "DONE"
+			lbl_txt = "✓ DONE"
+		elif is_finale and lbl_txt != "":
+			lbl_txt = "BOSS: " + lbl_txt
 		if lbl_txt != "":
 			var lbl := Label.new()
 			lbl.text = lbl_txt
 			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			lbl.add_theme_font_size_override("font_size", 13)
-			lbl.modulate = Color(0.55, 0.90, 0.62) if cleared else accent.lightened(0.35)
-			lbl.position = Vector2(node["pos"].x - 70, node["pos"].y + sz.y * 0.5 + 4)
-			lbl.size = Vector2(140, 22)
+			lbl.add_theme_font_size_override("font_size", 14 if is_finale else 13)
+			lbl.modulate = Color(0.55, 0.90, 0.62) if cleared else (Color(1.0, 0.86, 0.42) if is_finale else accent.lightened(0.35))
+			lbl.position = Vector2(node["pos"].x - 95, node["pos"].y + sz.y * 0.5 + 4)
+			lbl.size = Vector2(190, 22)
 			lbl.z_index = 1
 			map_canvas.add_child(lbl)
 
 		btn.disabled = not is_unlocked
-		btn.mouse_entered.connect(func(): detail_label.text = node["desc"])
+		btn.mouse_entered.connect(func():
+			detail_label.text = node["desc"]
+			if is_unlocked and DisplayServer.get_name() != "headless":
+				var tw := btn.create_tween()
+				tw.tween_property(btn, "scale", Vector2(1.08, 1.08), 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		)
+		btn.mouse_exited.connect(func():
+			if is_unlocked and DisplayServer.get_name() != "headless":
+				var tw := btn.create_tween()
+				tw.tween_property(btn, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		)
 		btn.pressed.connect(_on_node_clicked.bind(node))
 		map_canvas.add_child(btn)
 
@@ -385,6 +416,67 @@ func _build_map_nodes() -> void:
 				v_lbl.size = Vector2(180, 22)
 				v_lbl.z_index = 2
 				map_canvas.add_child(v_lbl)
+
+	# Pulsing unlocked halos + current position marker overlay
+	var pulse_layer := _MapPulseOverlay.new()
+	pulse_layer.unlocked_rings = unlocked_ring_data
+	pulse_layer.current_pin_pos = current_pin_pos
+	pulse_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pulse_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pulse_layer.z_index = 2
+	map_canvas.add_child(pulse_layer)
+
+	# Compact Map Legend (bottom-left of MapCanvas)
+	_add_map_legend()
+
+func _add_map_legend() -> void:
+	var leg := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.06, 0.04, 0.09, 0.84)
+	st.border_color = Color(0.52, 0.44, 0.32, 0.65)
+	st.set_border_width_all(1)
+	st.set_corner_radius_all(8)
+	st.content_margin_left = 12
+	st.content_margin_right = 12
+	st.content_margin_top = 8
+	st.content_margin_bottom = 8
+	leg.add_theme_stylebox_override("panel", st)
+	leg.position = Vector2(24, 710)
+	leg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	leg.z_index = 3
+	map_canvas.add_child(leg)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 14)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	leg.add_child(hb)
+
+	var entries := [
+		["Available", Color(1.0, 0.90, 0.45)],
+		["Cleared", Color(0.38, 0.85, 0.48)],
+		["Combat", Color(0.90, 0.30, 0.28)],
+		["Elite", Color(0.96, 0.58, 0.22)],
+		["Event", Color(0.72, 0.46, 0.96)],
+		["Shop", Color(0.96, 0.80, 0.26)],
+		["Boss", Color(1.0, 0.24, 0.32)],
+	]
+	for item in entries:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 5)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var dot := ColorRect.new()
+		dot.custom_minimum_size = Vector2(10, 10)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.color = item[1] as Color
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(dot)
+		var lbl := Label.new()
+		lbl.text = str(item[0])
+		lbl.add_theme_font_size_override("font_size", 13)
+		lbl.modulate = Color(0.88, 0.84, 0.78)
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(lbl)
+		hb.add_child(row)
 
 func _on_node_clicked(node: Dictionary) -> void:
 	GameStateNode.active_node_name = node["id"]
@@ -787,22 +879,34 @@ func _open_event_overlay(node_id: String) -> void:
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(770, 56)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var rew_d: Dictionary = ch.get("success_reward", {}) if is_check else ch.get("reward", {})
+		var dc_hint := int(rew_d.get("corruption", 0))
+		var moral_tag := ""
+		if not is_secret:
+			if dc_hint > 0:
+				moral_tag = "  [Corrupting]"
+			elif dc_hint < 0 or rew_d.has("virtue"):
+				moral_tag = "  [Virtuous]"
 		if is_auto:
-			b.text = "  ★  %s   [Auto-Success: %s]" % [str(ch.get("label", "Act")), GameStateNode.selected_character_name]
+			b.text = "  ★  %s   [Auto-Success: %s]%s" % [str(ch.get("label", "Act")), GameStateNode.selected_character_name, moral_tag]
 			b.theme_type_variation = &"AccentButton"
 		elif is_check:
 			var c_sin: int = int(ch.get("check_sin", Card.Sin.WRATH))
 			var sin_name: String = Card.SIN_NAMES.get(c_sin, "Sin")
 			var req_txt := ("Requires %s" % sin_name) if ch.get("check_type", "require") == "require" else ("Avoid %s" % sin_name)
-			b.text = "  ♦  %s   [Draw Check: %s]" % [str(ch.get("label", "Act")), req_txt]
+			b.text = "  ♦  %s   [Draw Check: %s]%s" % [str(ch.get("label", "Act")), req_txt, moral_tag]
 			b.theme_type_variation = &"AccentButton"
 		elif is_secret:
 			b.text = "  ?  %s   [Outcome Unknown]" % str(ch.get("label", "Act"))
 			b.theme_type_variation = &"SecondaryButton"
 			b.modulate = Color(0.95, 0.86, 1.0)
 		else:
-			b.text = "  ›  %s" % str(ch.get("label", "Continue"))
+			b.text = "  ›  %s%s" % [str(ch.get("label", "Continue")), moral_tag]
 			b.theme_type_variation = &"SecondaryButton"
+			if dc_hint > 0:
+				b.modulate = Color(1.0, 0.78, 0.76)
+			elif dc_hint < 0 or rew_d.has("virtue"):
+				b.modulate = Color(0.76, 0.96, 1.0)
 
 		b.pressed.connect(func():
 			if is_check:
@@ -974,8 +1078,12 @@ func _apply_event_outcome(r: Dictionary) -> Array[String]:
 		notes.append("Souls %+d." % ds)
 	if r.has("corruption"):
 		var dc: int = int(r["corruption"])
-		GameStateNode.corruption = maxi(0, GameStateNode.corruption + dc)
-		notes.append("Corruption %+d." % dc)
+		GameStateNode.shift_corruption(dc)
+		var m_lbl := GameStateNode.get_moral_label()
+		if dc > 0:
+			notes.append("Moral Meter shifts toward Corruption (%+d — %s)." % [dc, m_lbl])
+		elif dc < 0:
+			notes.append("Moral Meter shifts toward Pure (%d — %s)." % [dc, m_lbl])
 	if r.has("strength"):
 		var dst: int = int(r["strength"])
 		GameStateNode.bonus_strength += dst
@@ -1390,3 +1498,85 @@ class _EventVignette extends Control:
 		var font := ThemeDB.get_project_theme().default_font if ThemeDB.get_project_theme() != null else ThemeDB.fallback_font
 		if font != null:
 			draw_string(font, Vector2(plaque.position.x, plaque.position.y + 23), banner_tag, HORIZONTAL_ALIGNMENT_CENTER, plaque.size.x, 13, Color(1.0, 0.90, 0.58))
+
+class _MapCartographyLayer extends Control:
+	var act_nodes: Array[Dictionary] = []
+	var unlocked_ids: Array[String] = []
+	var current_id: String = ""
+	var cleared_ids: Array[String] = []
+
+	func _draw() -> void:
+		# Subtle infernal cartography grid & compass rings behind nodes
+		var center := size * 0.5
+		for r in [180.0, 340.0, 520.0]:
+			draw_arc(center, r, 0, TAU, 72, Color(0.58, 0.46, 0.34, 0.08), 1.2, true)
+		draw_line(Vector2(40, center.y), Vector2(size.x - 40, center.y), Color(0.58, 0.46, 0.34, 0.06), 1.0)
+		draw_line(Vector2(center.x, 30), Vector2(center.x, size.y - 30), Color(0.58, 0.46, 0.34, 0.06), 1.0)
+
+		var pos_by_id: Dictionary = {}
+		for n in act_nodes:
+			pos_by_id[str(n["id"])] = n["pos"]
+
+		for node in act_nodes:
+			var nid := str(node["id"])
+			var cleared_from := cleared_ids.has(nid)
+			var from_pos: Vector2 = node["pos"]
+			for next_id_v in node["next"]:
+				var next_id := str(next_id_v)
+				if not pos_by_id.has(next_id):
+					continue
+				var to_pos: Vector2 = pos_by_id[next_id]
+				var dir := to_pos - from_pos
+				var perp := Vector2(-dir.y, dir.x).normalized()
+				var sign_val := 1.0 if (hash(nid + next_id) % 2 == 0) else -1.0
+				var ctrl := (from_pos + to_pos) * 0.5 + perp * minf(38.0, dir.length() * 0.14) * sign_val
+
+				var active_edge := (current_id == nid) and (next_id in unlocked_ids)
+				var cleared_edge := cleared_from and cleared_ids.has(next_id)
+				var pts := PackedVector2Array()
+				var steps := 18
+				for s in range(steps + 1):
+					var t := float(s) / float(steps)
+					var p := (1.0 - t) * (1.0 - t) * from_pos + 2.0 * (1.0 - t) * t * ctrl + t * t * to_pos
+					pts.append(p)
+
+				if cleared_edge:
+					draw_polyline(pts, Color(0.45, 0.85, 0.52, 0.65), 4.0, true)
+				elif active_edge:
+					# Glowing golden dashed trail
+					for s in range(0, steps, 2):
+						draw_line(pts[s], pts[mini(s + 1, steps)], Color(1.0, 0.88, 0.38, 0.25), 9.0, true)
+						draw_line(pts[s], pts[mini(s + 1, steps)], Color(1.0, 0.90, 0.44, 0.95), 4.0, true)
+				else:
+					# Subtle dashed unvisited ink path
+					for s in range(0, steps, 2):
+						draw_line(pts[s], pts[mini(s + 1, steps)], Color(0.55, 0.44, 0.48, 0.45), 2.4, true)
+
+class _MapPulseOverlay extends Control:
+	var unlocked_rings: Array[Dictionary] = []
+	var current_pin_pos: Vector2 = Vector2(-9999, -9999)
+	var _t: float = 0.0
+
+	func _process(delta: float) -> void:
+		_t += delta
+		if DisplayServer.get_name() != "headless":
+			queue_redraw()
+
+	func _draw() -> void:
+		var pulse := 0.5 + 0.5 * sin(_t * 3.6)
+		for ring in unlocked_rings:
+			var p: Vector2 = ring["pos"]
+			var r: float = float(ring["r"]) + pulse * 5.0
+			draw_arc(p, r, 0, TAU, 36, Color(1.0, 0.90, 0.45, 0.32 + pulse * 0.40), 2.5, true)
+
+		if current_pin_pos.x > -1000.0:
+			var pin := current_pin_pos + Vector2(0, -68 + sin(_t * 3.0) * 3.0)
+			var pts := PackedVector2Array([
+				pin + Vector2(0, -14), pin + Vector2(12, 0), pin + Vector2(0, 14), pin + Vector2(-12, 0)
+			])
+			draw_colored_polygon(pts, Color(0.98, 0.86, 0.36, 0.95))
+			pts.append(pts[0])
+			draw_polyline(pts, Color(0.12, 0.06, 0.10, 0.95), 2.2, true)
+			var font := ThemeDB.get_project_theme().default_font if ThemeDB.get_project_theme() != null else ThemeDB.fallback_font
+			if font != null:
+				draw_string(font, pin + Vector2(-24, -18), "YOU", HORIZONTAL_ALIGNMENT_CENTER, 48, 12, Color(1.0, 0.94, 0.68))

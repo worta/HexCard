@@ -365,10 +365,39 @@ func add_relic(id: StringName) -> void:
 			max_hp += 12
 			current_hp += 12
 
+func shift_corruption(delta: int) -> void:
+	corruption = clampi(corruption + delta, -12, 16)
+
+func get_moral_state() -> Dictionary:
+	if corruption <= -2 or virtues.size() >= 3:
+		return {
+			"id": "pure",
+			"label": "Pure",
+			"color": Color(0.48, 0.90, 0.96),
+			"tooltip": "Pure: Your restraint and Virtues have kept your soul unstained.",
+		}
+	if corruption >= 5:
+		return {
+			"id": "corrupted",
+			"label": "Corrupted",
+			"color": Color(0.95, 0.30, 0.30),
+			"tooltip": "Corrupted: Dark bargains and forbidden power weigh heavily on your soul.",
+		}
+	return {
+		"id": "balance",
+		"label": "On the Balance",
+		"color": Color(0.96, 0.84, 0.44),
+		"tooltip": "On the Balance: Neither wholly pure nor wholly damned—your choices still tip the scales.",
+	}
+
+func get_moral_label() -> String:
+	return str(get_moral_state().get("label", "On the Balance"))
+
 func add_virtue(id: StringName) -> void:
 	if id == &"" or id in virtues:
 		return
 	virtues.append(id)
+	shift_corruption(-2)
 
 func add_card_to_deck(card: Card) -> void:
 	if card == null:

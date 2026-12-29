@@ -40,6 +40,7 @@ func _ready() -> void:
 	_test_enemy_range_preview_preserves_move_highlights()
 	_test_deck_pile_widget_and_turn_order()
 	_test_thorns_decay_on_hp_damage()
+	_test_moral_meter_and_virtue_anti_corruption()
 	print("=== Result: %d passed, %d failed ===" % [_passed, _failed])
 	get_tree().quit(0 if _failed == 0 else 1)
 
@@ -504,3 +505,12 @@ func _test_thorns_decay_on_hp_damage() -> void:
 	p.take_damage(10) # 10 HP damage -> lose 5 -> clamped at 0
 	_assert(p.thorns == 0, "Thorns clamps cleanly at 0 (got %d)" % p.thorns)
 	p.free()
+
+func _test_moral_meter_and_virtue_anti_corruption() -> void:
+	GameStateNode.reset_run("Cinder Zealot")
+	_assert(GameStateNode.get_moral_label() == "On the Balance", "Fresh run starts On the Balance")
+	GameStateNode.add_virtue(&"virtue_temperance")
+	_assert(GameStateNode.corruption == -2 and GameStateNode.get_moral_label() == "Pure", "Taking a Virtue reduces Corruption to -2 (Pure)")
+	GameStateNode.shift_corruption(7)
+	_assert(GameStateNode.corruption == 5 and GameStateNode.get_moral_label() == "Corrupted", "Corruption +7 shifts Moral Meter to Corrupted")
+	GameStateNode.reset_run("Cinder Zealot")

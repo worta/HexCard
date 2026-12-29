@@ -1,6 +1,7 @@
 extends Node2D
 
 const DeckPileWidget := preload("res://main_game/gui_elements/deck_pile_widget.gd")
+const MoralMeter := preload("res://main_game/gui_elements/moral_meter.gd")
 
 const _RelicLib = preload("res://main_game/data/relic_library.gd")
 
@@ -77,6 +78,7 @@ var _active_turn_unit: Unit = null
 # Dynamic HUD elements
 var title_label: Label
 var stats_label: Label
+var moral_meter: Control
 var energy_label: Label
 var pile_label: Label
 var draw_pile_widget: DeckPileWidget
@@ -229,6 +231,9 @@ func _build_hud() -> void:
 	stats_label.add_theme_font_size_override("font_size", 20)
 	hbox.add_child(stats_label)
 
+	moral_meter = MoralMeter.new()
+	hbox.add_child(moral_meter)
+
 	if NetworkManager.is_multiplayer and NetworkManager.is_host:
 		var sync_btn := Button.new()
 		sync_btn.theme_type_variation = &"SecondaryButton"
@@ -372,9 +377,9 @@ func _build_hud() -> void:
 	powers_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(powers_bar)
 
-	# Player status bar (bottom-left above piles, shows Shield/Strength/Burn/Sin variety with tooltips)
+	# Player status bar (bottom-left above energy/piles, shows Shield/Strength/Burn/Sin variety with tooltips)
 	player_status_bar = HBoxContainer.new()
-	player_status_bar.position = Vector2(26, 692)
+	player_status_bar.position = Vector2(26, 650)
 	player_status_bar.size = Vector2(340, 34)
 	player_status_bar.add_theme_constant_override("separation", 6)
 	player_status_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3186,7 +3191,9 @@ func _refresh_hud() -> void:
 	var hp_txt := "%d/%d" % [player.hp, player.max_hp] if is_instance_valid(player) else "0/0"
 	var str_txt := "  •  STR +%d" % player.strength if (is_instance_valid(player) and player.strength > 0) else ""
 	var wt_txt := "  •  Wt %d" % _get_hand_weight()
-	stats_label.text = "HP %s%s%s  •  Souls %d  •  Corruption %d" % [hp_txt, str_txt, wt_txt, GameStateNode.souls, GameStateNode.corruption]
+	stats_label.text = "HP %s%s%s  •  Souls %d" % [hp_txt, str_txt, wt_txt, GameStateNode.souls]
+	if moral_meter != null and moral_meter.has_method("refresh"):
+		moral_meter.call("refresh")
 	energy_label.text = "⚡ %d / %d" % [energy, max_energy]
 	pile_label.text = "Deck: %d  •  Hand Wt: %d" % [GameStateNode.deck.size(), _get_hand_weight()]
 	if draw_pile_widget != null and discard_pile_widget != null:
@@ -4041,8 +4048,9 @@ func _show_victory_overlay() -> void:
 	var vbox := _create_overlay()
 
 	var header := Label.new()
+	var moral_id := str(GameStateNode.get_moral_state().get("id", "balance"))
 	if level != null and level.is_boss:
-		var ending := "APOTHEOSIS" if GameStateNode.virtues.size() >= 3 else ("REDEMPTION" if GameStateNode.corruption <= 3 else "DAMNATION")
+		var ending := "APOTHEOSIS" if moral_id == "pure" else ("REDEMPTION" if moral_id == "balance" else "DAMNATION")
 		header.text = "EPILOGUE: %s" % ending
 	else:
 		header.text = "VICTORY — %s Cleared!" % (level.level_name if level else "Chamber")
@@ -4053,12 +4061,12 @@ func _show_victory_overlay() -> void:
 
 	var sub := Label.new()
 	if level != null and level.is_boss:
-		if GameStateNode.virtues.size() >= 3:
-			sub.text = "SECRET ENDING: You accepted every Virtue and transcended both Heaven and Hell.\n(Virtues: %d, Corruption: %d, Souls: %d)" % [GameStateNode.virtues.size(), GameStateNode.corruption, GameStateNode.souls]
-		elif GameStateNode.corruption <= 3:
-			sub.text = "You broke Hubris' seal and resisted the whispers of Hell.\nThe gates open to dawn. (Corruption: %d, Souls: %d)" % [GameStateNode.corruption, GameStateNode.souls]
+		if moral_id == "pure":
+			sub.text = "Your restraint amid the seven temptations—accepting Virtues where others seized easy power—kept your soul unstained.\nBeyond the shattered seal, a higher gate opens in silence. (Moral State: Pure, Virtues: %d, Souls: %d)" % [GameStateNode.virtues.size(), GameStateNode.souls]
+		elif moral_id == "balance":
+			sub.text = "Neither wholly pure nor wholly damned, you walked the razor's edge through Hell.\nYou refused the abyss, though its ash still clings to your cloak. (Moral State: On the Balance, Souls: %d)" % [GameStateNode.souls]
 		else:
-			sub.text = "You shattered Hubris, only to take his throne yourself.\nThe sins claim your soul forever. (Corruption: %d, Souls: %d)" % [GameStateNode.corruption, GameStateNode.souls]
+			sub.text = "Every dark bargain left its mark. You shattered the Warden, only to claim a throne forged from your own corruption.\nThe Seven Sins bow—and bind you in turn. (Moral State: Corrupted, Souls: %d)" % [GameStateNode.souls]
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		sub.add_theme_font_size_override("font_size", 22)
 		vbox.add_child(sub)
