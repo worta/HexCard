@@ -299,6 +299,15 @@ static func create_all_draftable_cards() -> Array[Card]:
 		make_card("Mirror of Excess", 2, [Card.Sin.ENVY, Card.Sin.PRIDE], [Fx.next_card_mod(true, 0)], "Say the word once; let the echo finish it.", "Forbidden", &"mirror_of_excess", 1),
 		make_card("Overdue Tribute", 1, [Card.Sin.GREED, Card.Sin.WRATH], [Fx.next_card_mod(false, 2), Fx.draw(1)], "Cash the debt all at once.", "Rare", &"overdue_tribute", 1),
 
+		# --- 7 THREE-ENERGY APEX CARDS (1 per Sin) ---
+		make_card("Rapture in Motion", 3, [Card.Sin.LUST], [Fx.lifesteal_damage(16, 2, 50, TargetType.AreaType.ALL_IN_RANGE, 2), Fx.elusive(2), Fx.draw(2)], "Time itself lingers to watch her pass.", "Forbidden", &"rapture_in_motion", -1, [Fx.move(4)], "Step (4)"),
+		make_card("World-Eater's Maw", 3, [Card.Sin.GLUTTONY], [Fx.pull(3, 4, TargetType.AreaType.RADIUS, 2), Fx.lifesteal_damage(18, 4, 50, TargetType.AreaType.RADIUS, 2), Fx.temp_hp(12)], "Why pick a morsel when the whole table fits?", "Forbidden", &"world_eaters_maw", 4),
+		make_card("Cataclysm of Ash", 3, [Card.Sin.WRATH], [Fx.damage(26, 3, 0, TargetType.AreaType.RADIUS, 2), Fx.burn(5, 3, TargetType.AreaType.RADIUS, 2), Fx.self_burn(2)], "Leave nothing standing—not even the floor.", "Forbidden", &"cataclysm_of_ash", 3),
+		make_card("Shattered Pantheon", 3, [Card.Sin.ENVY], [Fx.damage(18, 7, 0, TargetType.AreaType.ALL_IN_RANGE, 7), Fx.vulnerable(3, 7, TargetType.AreaType.ALL_IN_RANGE, 7), Fx.strength(2)], "If you cannot wear their crown, break every mirror in Hell.", "Forbidden", &"shattered_pantheon", 2),
+		make_card("Imperial Ransom", 3, [Card.Sin.GREED], [Fx.soul_damage(16, 3, 2, 10, 0, 25, TargetType.AreaType.RADIUS, 1), Fx.shield(16), Fx.draw(1)], "Every soul has a price; pay it in blood.", "Forbidden", &"imperial_ransom", 2),
+		make_card("Eon of Stone", 3, [Card.Sin.SLOTH], [Fx.shield(24, 0, 1, 14), Fx.thorns(6), Fx.damage(18, 2, 0, TargetType.AreaType.ALL_IN_RANGE, 2, 0, 0, 5, 1, 0, false, 1, 16)], "Wait long enough, and mountains fall on those who hurry.", "Forbidden", &"eon_of_stone", 6),
+		make_purist_pride_card("Coronation of One", 3, [Fx.damage(30, 3, 0, TargetType.AreaType.LINE, 5), Fx.push(3, 3, TargetType.AreaType.LINE, 5), Fx.strength(3), Fx.shield(14)], "Step aside, or become the carpet.", "Forbidden", &"coronation_of_one", 2),
+
 		# --- 20 MULTIPLAYER-ONLY CO-OP CARDS (tag: "Multiplayer") ---
 		# Lust (3)
 		_make_mp_card("Entangled Steps", 1, [Card.Sin.LUST], [Fx.coop(CoopAllyEffect.Mode.SWAP_LOWEST_ALLY, "Swap with the lowest-HP ally within 4 hexes; both gain Elusive 1.", 4, 0, 0, 0, 0, 0, 0, 1)], "One step together, neither caught.", "Rare", &"mp_entangled_steps", 1),
@@ -339,6 +348,30 @@ static func create_all_draftable_cards() -> Array[Card]:
 		# Pride (2)
 		make_card("Royal Shockwave", 2, [Card.Sin.PRIDE], [Fx.damage(12, 1, 0, TargetType.AreaType.RING, 1), Fx.push(2, 1, TargetType.AreaType.RING, 1)], "None may stand within arm's reach.", "Rare", &"royal_shockwave", 3),
 		make_card("Decree of Exile", 2, [Card.Sin.PRIDE], [Fx.damage(10, 3, 0, TargetType.AreaType.RADIUS, 1), Fx.push(2, 3, TargetType.AreaType.RADIUS, 1), Fx.vulnerable(2, 3, TargetType.AreaType.RADIUS, 1)], "Scatter the rabble from your sight.", "Forbidden", &"decree_of_exile", 3),
+
+		# --- 7 SAME-SIN DECK-SCALING CARDS (1 per Sin) ---
+		make_card("Velvet Devotion", 1, [Card.Sin.LUST], [Fx.damage_deck_sin(4, 2, Card.Sin.LUST, 1, TargetType.AreaType.SINGLE, 0, 50)], "Every step of longing sharpens the kiss.", "Rare", &"velvet_devotion", 1, [Fx.move(2)], "Step (2)"),
+		make_card("Endless Appetite", 1, [Card.Sin.GLUTTONY], [Fx.heal_deck_sin(4, Card.Sin.GLUTTONY, 2), Fx.damage(6, 1)], "The more you hoard for the table, the deeper the feast heals.", "Rare", &"endless_appetite", 2),
+		make_card("Crimson Crescendo", 1, [Card.Sin.WRATH], [Fx.damage_deck_sin(6, 1, Card.Sin.WRATH, 1), Fx.burn(2, 1)], "Every spark in your arsenal feeds the blaze.", "Rare", &"crimson_crescendo", 2),
+		make_card("Covetous Edge", 1, [Card.Sin.ENVY], [Fx.damage_deck_sin(5, 3, Card.Sin.ENVY, 1), Fx.vulnerable(2, 3)], "Each envious glance carves deeper.", "Rare", &"covetous_edge", 1),
+		make_card("Compound Interest", 1, [Card.Sin.GREED], [Fx.shield_deck_sin(5, Card.Sin.GREED, 2), Fx.damage(5, 2)], "Every coin in the ledger compounds the wall.", "Rare", &"compound_interest", 1),
+		make_card("Monolith Vow", 1, [Card.Sin.SLOTH], [Fx.shield_deck_sin(6, Card.Sin.SLOTH, 2), Fx.thorns(2)], "Stone remembers every hour you refused to move.", "Rare", &"monolith_vow", 4),
+		make_purist_pride_card("Sovereign Legion", 2, [Fx.damage_deck_sin(10, 2, Card.Sin.PRIDE, 2), Fx.strength(1)], "A lone crown backed by an empire of vows.", "Rare", &"sovereign_legion", 2),
+
+		# --- 6 CROSS-SIN PAIRING DECK-SCALING CARDS ---
+		make_card("Gilded Temptation", 1, [Card.Sin.LUST], [Fx.damage_deck_sin(5, 2, Card.Sin.GREED, 2)], "A velvet purse opens every door.", "Rare", &"gilded_temptation", 0, [Fx.move(2)], "Step (2)"),
+		make_card("Bloodfire Feast", 2, [Card.Sin.WRATH], [Fx.damage_deck_sin(8, 1, Card.Sin.GLUTTONY, 2, TargetType.AreaType.SINGLE, 0, 50)], "The hotter the forge, the hungrier the blade.", "Rare", &"bloodfire_feast", 2),
+		make_card("Crownbreaker", 1, [Card.Sin.ENVY], [Fx.damage_deck_sin(6, 3, Card.Sin.PRIDE, 2), Fx.vulnerable(2, 3)], "Every jewel on their brow is one you counted first.", "Rare", &"crownbreaker", 1),
+		make_card("Vault of Ages", 1, [Card.Sin.GREED], [Fx.shield_deck_sin(6, Card.Sin.SLOTH, 2), Fx.draw(1)], "Patience turns copper into granite.", "Rare", &"vault_of_ages", 3),
+		make_card("Hibernating Maw", 1, [Card.Sin.SLOTH], [Fx.shield_deck_sin(7, Card.Sin.GLUTTONY, 2), Fx.heal(4)], "Sleep full, wake unbreakable.", "Rare", &"hibernating_maw", 3),
+		make_card("Imperious Fury", 2, [Card.Sin.PRIDE], [Fx.damage_deck_sin(9, 2, Card.Sin.WRATH, 2, TargetType.AreaType.LINE, 3), Fx.push(1, 2, TargetType.AreaType.LINE, 3)], "A king's anger leaves no horizon.", "Rare", &"imperious_fury", 2),
+
+		# --- 5 WRATH LOW-HP CARDS ---
+		make_card("Scarred Fury", 1, [Card.Sin.WRATH], [Fx.damage(7, 1), Fx.if_cond(ConditionalEffect.Condition.PLAYER_HP_BELOW_PERCENT, [Fx.damage(6, 1), Fx.burn(2, 1)], Card.Sin.WRATH, 50)], "Every wound remembers how to swing back.", "Common", &"scarred_fury", 1),
+		make_card("Last Ember", 1, [Card.Sin.WRATH], [Fx.damage_missing_hp(6, 1, 50), Fx.burn(2, 1)], "Cornered flame burns hottest.", "Rare", &"last_ember", 0),
+		make_card("Bloodletting Roar", 1, [Card.Sin.WRATH], [Fx.self_damage(4), Fx.strength(2), Fx.if_cond(ConditionalEffect.Condition.PLAYER_HP_BELOW_PERCENT, [Fx.energy(1), Fx.draw(1)], Card.Sin.WRATH, 50)], "Cut deeper—let the fear bleed out.", "Common", &"bloodletting_roar", 2),
+		make_card("Deathwish Charge", 1, [Card.Sin.WRATH], [Fx.damage(8, 2, 0, TargetType.AreaType.LINE, 3), Fx.if_cond(ConditionalEffect.Condition.PLAYER_HP_BELOW_PERCENT, [Fx.lifesteal_damage(6, 2, 50, TargetType.AreaType.LINE, 3)], Card.Sin.WRATH, 35)], "Nothing left to guard, everything to burn.", "Rare", &"deathwish_charge", 1, [Fx.move(2)], "Step (2)"),
+		make_card("Martyr's Pyre", 2, [Card.Sin.WRATH], [Fx.damage_missing_hp(10, 2, 60, TargetType.AreaType.RADIUS, 1), Fx.shield_missing_hp(6, 40), Fx.burn(3, 2, TargetType.AreaType.RADIUS, 1)], "Turn your own ashes into a wall of fire.", "Forbidden", &"martyrs_pyre", 2),
 	]
 
 static func load_custom_cards() -> Array[Card]:

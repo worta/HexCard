@@ -47,6 +47,6 @@ func _refresh() -> void:
 		ui.setup(card, true)
 		grid.add_child(ui)
 		shown += 1
-	summary_label.text = "Showing %d / %d cards  •  HP %d/%d  •  Corruption %d  •  Souls %d" % [
-		shown, GameStateNode.deck.size(), GameStateNode.current_hp, GameStateNode.max_hp, GameStateNode.corruption, GameStateNode.souls
+	summary_label.text = "Showing %d / %d cards  •  Dominant Sin: %s  •  HP %d/%d  •  Corruption %d  •  Souls %d" % [
+		shown, GameStateNode.deck.size(), GameStateNode.get_dominant_sin_name(), GameStateNode.current_hp, GameStateNode.max_hp, GameStateNode.corruption, GameStateNode.souls
 	]

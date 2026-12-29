@@ -261,8 +261,8 @@ func _build_header(accent: Color) -> HBoxContainer:
 	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(name_lbl)
 
-	# Top-right prominent Weight badge (light=cyan, normal=slate, heavy=amber)
-	var wt_col := Color(0.55, 0.86, 1.0) if card.weight <= 1 else (Color(0.98, 0.62, 0.34) if card.weight >= 4 else Color(0.76, 0.74, 0.72))
+	# Top-right prominent Weight badge (negative=velvet-pink, light=cyan, normal=slate, heavy=amber)
+	var wt_col := Color(1.0, 0.54, 0.88) if card.weight < 0 else (Color(0.55, 0.86, 1.0) if card.weight <= 1 else (Color(0.98, 0.62, 0.34) if card.weight >= 4 else Color(0.76, 0.74, 0.72)))
 	var wt_panel := PanelContainer.new()
 	wt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wt_panel.tooltip_text = "Weight: %d (added to your Turn Order score when drawn)" % card.weight

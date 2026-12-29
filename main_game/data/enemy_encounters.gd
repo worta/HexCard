@@ -62,6 +62,7 @@ static func create_chaff_imp(pos: Vector2i, hp_scale: float = 1.0) -> Dictionary
 	return {
 		"name": "Whisper Imp",
 		"tier": Unit.EnemyTier.CHAFF,
+		"ai_pathing": Unit.AIPathing.MAD,
 		"hand_size": 1,
 		"fixed_order": false,
 		"hp": roundi(18 * hp_scale),
@@ -143,6 +144,7 @@ static func create_standard_glutton(pos: Vector2i, hp_scale: float = 1.0) -> Dic
 	return {
 		"name": "Gluttonous Blob",
 		"tier": Unit.EnemyTier.STANDARD,
+		"ai_pathing": Unit.AIPathing.MAD,
 		"hand_size": 2,
 		"fixed_order": true,
 		"hp": roundi(40 * hp_scale),
@@ -163,6 +165,7 @@ static func create_standard_brute(pos: Vector2i, hp_scale: float = 1.0) -> Dicti
 	return {
 		"name": "Ember Brute",
 		"tier": Unit.EnemyTier.STANDARD,
+		"ai_pathing": Unit.AIPathing.MAD,
 		"hand_size": 2,
 		"fixed_order": false,
 		"hp": roundi(38 * hp_scale),
@@ -186,6 +189,7 @@ static func create_standard_hellhound(pos: Vector2i, hp_scale: float = 1.0) -> D
 	return {
 		"name": "Ash Hellhound",
 		"tier": Unit.EnemyTier.STANDARD,
+		"ai_pathing": Unit.AIPathing.MAD,
 		"hand_size": 1,
 		"fixed_order": false,
 		"hp": roundi(22 * hp_scale),
@@ -207,6 +211,7 @@ static func create_standard_plague_doctor(pos: Vector2i, hp_scale: float = 1.0) 
 	return {
 		"name": "Plague Doctor",
 		"tier": Unit.EnemyTier.STANDARD,
+		"ai_pathing": Unit.AIPathing.CAREFUL,
 		"hand_size": 1,
 		"fixed_order": true,
 		"hp": roundi(24 * hp_scale),
@@ -228,6 +233,7 @@ static func create_standard_wraith(pos: Vector2i, hp_scale: float = 1.0) -> Dict
 	return {
 		"name": "Mirror Wraith",
 		"tier": Unit.EnemyTier.STANDARD,
+		"ai_pathing": Unit.AIPathing.CAREFUL,
 		"hand_size": 2,
 		"fixed_order": false,
 		"hp": roundi(24 * hp_scale),
@@ -270,6 +276,7 @@ static func create_standard_soul_mimic(pos: Vector2i, hp_scale: float = 1.0) -> 
 	return {
 		"name": "Gilded Mimic",
 		"tier": Unit.EnemyTier.STANDARD,
+		"ai_pathing": Unit.AIPathing.CAREFUL,
 		"hand_size": 1,
 		"fixed_order": true,
 		"hp": roundi(30 * hp_scale),
@@ -292,6 +299,7 @@ static func create_support_acolyte(pos: Vector2i, hp_scale: float = 1.0) -> Dict
 	return {
 		"name": "Choir Acolyte",
 		"tier": Unit.EnemyTier.STANDARD,
+		"ai_pathing": Unit.AIPathing.CAREFUL,
 		"hand_size": 1,
 		"fixed_order": true,
 		"hp": roundi(22 * hp_scale),
@@ -335,6 +343,7 @@ static func create_standard_siren(pos: Vector2i, hp_scale: float = 1.0) -> Dicti
 	return {
 		"name": "Phantom Siren",
 		"tier": Unit.EnemyTier.STANDARD,
+		"ai_pathing": Unit.AIPathing.CAREFUL,
 		"hand_size": 1,
 		"fixed_order": false,
 		"hp": roundi(25 * hp_scale),
@@ -356,6 +365,7 @@ static func create_standard_leech(pos: Vector2i, hp_scale: float = 1.0) -> Dicti
 	return {
 		"name": "Soul Leech",
 		"tier": Unit.EnemyTier.STANDARD,
+		"ai_pathing": Unit.AIPathing.CAREFUL,
 		"hand_size": 1,
 		"fixed_order": false,
 		"hp": roundi(24 * hp_scale),
@@ -457,6 +467,7 @@ static func create_elite_executioner(pos: Vector2i, hp_scale: float = 1.0) -> Di
 	return {
 		"name": "Headless Executioner",
 		"tier": Unit.EnemyTier.ELITE,
+		"ai_pathing": Unit.AIPathing.MAD,
 		"hand_size": 1,
 		"fixed_order": true,
 		"hp": roundi(44 * hp_scale),

@@ -49,6 +49,17 @@ static func damage(
 static func lifesteal_damage(amount: int, cell_range: int = 1, lifesteal_pct: int = 50, area: int = TargetType.AreaType.SINGLE, area_size: int = 0) -> DamageEffect:
 	return damage(amount, cell_range, 0, area, area_size, 0, 0, 5, 1, 0, false, 0, 0, 0, 0, lifesteal_pct)
 
+static func damage_deck_sin(amount: int, cell_range: int, deck_sin_type: int, per_card: int = 1, area: int = TargetType.AreaType.SINGLE, area_size: int = 0, lifesteal_pct: int = 0) -> DamageEffect:
+	var e := damage(amount, cell_range, 0, area, area_size, 0, 0, 5, 1, 0, false, 0, 0, 0, 0, lifesteal_pct)
+	e.deck_sin_type = deck_sin_type
+	e.bonus_per_deck_sin = per_card
+	return e
+
+static func damage_missing_hp(amount: int, cell_range: int, missing_hp_pct: int = 50, area: int = TargetType.AreaType.SINGLE, area_size: int = 0) -> DamageEffect:
+	var e := damage(amount, cell_range, 0, area, area_size)
+	e.missing_hp_percent = missing_hp_pct
+	return e
+
 static func pull(distance: int = 2, cell_range: int = 4, area: int = TargetType.AreaType.SINGLE, area_size: int = 0) -> Effect:
 	var e: Effect = preload("res://main_game/cards/effects/PullEffect.gd").new()
 	e.set("distance", distance)
@@ -112,6 +123,23 @@ static func heal(amount: int) -> HealEffect:
 	e.amount = amount
 	e.target_type = TargetType.make_self()
 	e.ai_info = Effect.AIInfo.BUFF
+	return e
+
+static func shield_deck_sin(amount: int, deck_sin_type: int, per_card: int = 1) -> ShieldEffect:
+	var e := shield(amount)
+	e.deck_sin_type = deck_sin_type
+	e.bonus_per_deck_sin = per_card
+	return e
+
+static func shield_missing_hp(amount: int, missing_hp_pct: int = 50) -> ShieldEffect:
+	var e := shield(amount)
+	e.missing_hp_percent = missing_hp_pct
+	return e
+
+static func heal_deck_sin(amount: int, deck_sin_type: int, per_card: int = 1) -> HealEffect:
+	var e := heal(amount)
+	e.deck_sin_type = deck_sin_type
+	e.bonus_per_deck_sin = per_card
 	return e
 
 static func strength(amount: int, duration: int = Effect.Duration.THIS_COMBAT) -> StrengthEffect:

@@ -6,6 +6,7 @@ signal died(unit: Unit)
 
 enum EnemyTier { CHAFF, STANDARD, ELITE, BOSS }
 enum AITargeting { NEAREST, HUNTER, RIVAL, STALKER, BREAKER, ZEALOT }
+enum AIPathing { NORMAL, MAD, CAREFUL }
 
 @export var unit_name: String = "Demon"
 @export var max_hp: int = 20
@@ -39,6 +40,7 @@ var hexes_moved_this_turn: int = 0
 @export var base_turn_weight: int = 4
 @export var enemy_tier: int = EnemyTier.STANDARD
 @export var ai_targeting: int = AITargeting.NEAREST
+@export var ai_pathing: int = AIPathing.NORMAL
 @export var hand_size: int = 2
 @export var fixed_deck_order: bool = false
 @export var deck_archetype: String = "balanced"
@@ -86,6 +88,7 @@ var portrait_texture: Texture2D = null
 var _tween: Tween
 var _flash_timer: float = 0.0
 var is_highlighted: bool = false
+var is_active_turn: bool = false
 
 func _ready():
 	hp = min(hp, max_hp)
@@ -330,6 +333,27 @@ func get_ai_tag() -> Dictionary:
 		_:
 			return {}
 
+func get_pathing_tag() -> Dictionary:
+	match ai_pathing:
+		AIPathing.MAD:
+			return {
+				"label": "MAD",
+				"color": Color(0.95, 0.24, 0.24),
+				"tooltip": "Mad: Charges along the shortest path, ignoring all hazards—even instant-death tiles.",
+			}
+		AIPathing.CAREFUL:
+			return {
+				"label": "CAREFUL",
+				"color": Color(0.38, 0.86, 0.68),
+				"tooltip": "Careful: Avoids all damaging, cursed, and instant-death tiles at all costs.",
+			}
+		_:
+			return {
+				"label": "NORMAL",
+				"color": Color(0.76, 0.72, 0.62),
+				"tooltip": "Normal: Always avoids instant-death tiles; only crosses damaging tiles if no safe path exists to attack.",
+			}
+
 func setup_from_config(cfg: Dictionary, hex_board: HexField) -> void:
 	unit_name = cfg.get("name", "Demon")
 	max_hp = cfg.get("hp", 20)
@@ -339,6 +363,7 @@ func setup_from_config(cfg: Dictionary, hex_board: HexField) -> void:
 	base_turn_weight = cfg.get("base_weight", 4)
 	enemy_tier = cfg.get("tier", EnemyTier.STANDARD)
 	ai_targeting = int(cfg.get("ai_targeting", AITargeting.NEAREST))
+	ai_pathing = int(cfg.get("ai_pathing", AIPathing.NORMAL))
 	if enemy_tier == EnemyTier.BOSS and bool(cfg.get("large_boss", false)):
 		footprint_offsets = BOSS_FOOTPRINT_2X2.duplicate()
 	else:
@@ -574,6 +599,8 @@ func move_to_cell(target_cell: Vector2i) -> void:
 	board_pos = target_cell
 	if board != null:
 		board.register_unit(self, target_cell)
+		if is_active_turn:
+			board.set_active_turn_cells(get_footprint_cells())
 		var start_pos := position
 		var dest := get_visual_position(board, target_cell)
 		if _sprite_node != null and absf(dest.x - start_pos.x) > 1.0:
@@ -885,6 +912,8 @@ func _process(delta: float) -> void:
 	elif _shader_mat != null and float(_shader_mat.get_shader_parameter("flash_amount")) > 0.0:
 		_shader_mat.set_shader_parameter("flash_amount", 0.0)
 		queue_redraw()
+	if is_active_turn and hp > 0 and not _is_dissolving:
+		queue_redraw()
 
 func _draw() -> void:
 	var project_theme := ThemeDB.get_project_theme()
@@ -906,8 +935,26 @@ func _draw() -> void:
 		var base_ring := Color(1.0, 0.88, 0.42, 0.90) if is_player else Color(sin_color.r, sin_color.g, sin_color.b, 0.80)
 		sh_pts.append(sh_pts[0])
 		draw_polyline(sh_pts, Color(1.0, 0.92, 0.40, 1.0) if is_highlighted else base_ring, 3.6 if is_highlighted else 2.2, true)
+		if is_active_turn and hp > 0:
+			var tp := 0.5 + 0.5 * sin(_anim_time * 5.2)
+			var act_pts := PackedVector2Array()
+			var arx := (rx + 7.5) + tp * 2.5
+			var ary := (ry + 3.5) + tp * 1.2
+			for i in range(24):
+				var a := TAU * float(i) / 24.0
+				act_pts.append(Vector2(cos(a) * arx, 16.0 + sin(a) * ary))
+			draw_colored_polygon(act_pts, Color(1.0, 0.88, 0.32, 0.14 + tp * 0.14))
+			act_pts.append(act_pts[0])
+			draw_polyline(act_pts, Color(1.0, 0.95, 0.55, 0.85 + tp * 0.15), 3.2 + tp * 1.0, true)
 	else:
 		draw_circle(Vector2(0, 22 if is_big_boss else 14), 50.0 if is_big_boss else 24.0, Color(0, 0, 0, 0.45))
+
+	# Active turn aura ring (for non-sprite tokens)
+	if is_active_turn and not has_sprite and hp > 0:
+		var tp := 0.5 + 0.5 * sin(_anim_time * 5.2)
+		var ar := (64.0 if is_big_boss else (36.0 if enemy_tier == EnemyTier.BOSS else (33.0 if enemy_tier == EnemyTier.ELITE else 31.0))) + tp * 2.5
+		draw_circle(Vector2(0, -4), ar + 3.0, Color(1.0, 0.88, 0.32, 0.14 + tp * 0.14))
+		draw_arc(Vector2(0, -4), ar, 0, TAU, 40, Color(1.0, 0.95, 0.55, 0.88 + tp * 0.12), 4.0 + tp * 1.0, true)
 
 	# Bidirectional hover highlight ring (syncs with left Enemy Intents list)
 	if is_highlighted and not has_sprite:

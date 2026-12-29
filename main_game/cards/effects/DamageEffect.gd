@@ -14,9 +14,12 @@ class_name DamageEffect
 @export var bonus_per_hand_weight: int = 0
 @export var double_at_hand_weight: int = 0
 @export var max_hp_percent: int = 0
+@export var missing_hp_percent: int = 0
 @export var bonus_per_step_moved: int = 0
 @export var bonus_area_size_per_strength: int = 0
 @export var lifesteal_percent: int = 0
+@export var deck_sin_type: int = -1
+@export var bonus_per_deck_sin: int = 0
 
 func _get_area_tag() -> String:
 	if target_type == null or target_type.area_type == TargetType.AreaType.SINGLE:
@@ -56,12 +59,15 @@ func get_description() -> String:
 		txt += " (Overweight: ×2 if hand Wt ≥ %d.)" % double_at_hand_weight
 	if max_hp_percent > 0:
 		txt += " (+%d%% of your Max HP.)" % max_hp_percent
+	if missing_hp_percent > 0:
+		txt += " (+%d%% of your missing HP.)" % missing_hp_percent
 	if bonus_per_step_moved > 0:
 		txt += " (Flow: +%d per hex moved this turn.)" % bonus_per_step_moved
 	if bonus_area_size_per_strength > 0:
 		txt += " (Swells: +1 Radius per %d Strength.)" % bonus_area_size_per_strength
 	if lifesteal_percent > 0:
 		txt += " (Lifesteal %d%%.)" % lifesteal_percent
+	txt += Effect.get_deck_sin_desc(deck_sin_type, bonus_per_deck_sin)
 	return txt
 
 func apply(ctx: EffectContext) -> bool:
@@ -89,8 +95,12 @@ func apply(ctx: EffectContext) -> bool:
 		if max_hp_percent > 0 and ctx.caster != null:
 			var eff_max := ctx.caster.max_hp + ctx.caster.temp_hp
 			total += int(floor(float(eff_max) * float(max_hp_percent) / 100.0))
+		if missing_hp_percent > 0 and ctx.caster != null:
+			var missing_hp := maxi(0, ctx.caster.max_hp - ctx.caster.hp)
+			total += int(floor(float(missing_hp) * float(missing_hp_percent) / 100.0))
 		if bonus_per_step_moved > 0 and ctx.caster != null:
 			total += ctx.caster.hexes_moved_this_turn * bonus_per_step_moved
+		total += Effect.get_deck_sin_bonus(deck_sin_type, bonus_per_deck_sin)
 		if ctx.caster != null:
 			total += ctx.caster.strength
 		if double_against_edge and ctx.board != null and ctx.board.is_edge_cell(ctx.target_unit.board_pos):

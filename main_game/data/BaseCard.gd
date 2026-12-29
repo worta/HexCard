@@ -74,6 +74,8 @@ func get_effective_id() -> StringName:
 	return slugify(name)
 
 func has_alt_choice() -> bool:
+	if tainted:
+		return false
 	for e in alt_effects:
 		if e != null:
 			return true
@@ -96,6 +98,9 @@ func get_description_for_mode(use_alt: bool) -> String:
 			var d := e.get_description()
 			if d != "":
 				parts.append(d)
+	var enemy_rng := get_enemy_target_range(use_alt)
+	if enemy_rng > 0:
+		parts.append("Range %d." % enemy_rng)
 	return " ".join(parts)
 
 func get_description() -> String:
@@ -110,10 +115,9 @@ func get_description() -> String:
 			if d != "":
 				parts.append(d)
 	var primary := "\n".join(parts)
-	if targets_enemy():
-		var rng := get_max_range()
-		if rng > 0:
-			primary += ("\n" if primary != "" else "") + "Range %d." % rng
+	var enemy_rng := get_enemy_target_range(false)
+	if enemy_rng > 0:
+		primary += ("\n" if primary != "" else "") + "Range %d." % enemy_rng
 	if has_alt_choice():
 		var alt_txt := get_alt_button_label()
 		if alt_txt != "":
@@ -153,6 +157,13 @@ func get_max_range_for_mode(use_alt: bool) -> int:
 
 func get_max_range() -> int:
 	return get_max_range_for_mode(false)
+
+func get_enemy_target_range(use_alt: bool = false) -> int:
+	var best := 0
+	for e in get_effects_for_mode(use_alt):
+		if e != null and e.target_type != null and e.target_type.type == TargetType.TargetCategory.ENEMY:
+			best = maxi(best, e.get_range())
+	return best
 
 func get_valid_cells_for_mode(caster: Unit, board: HexField, use_alt: bool) -> Array[Vector2i]:
 	if tainted and caster != null:

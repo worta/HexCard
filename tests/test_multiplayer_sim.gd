@@ -25,6 +25,15 @@ func _ready() -> void:
 	_test_cracking_hex_crumble_rules()
 	_test_boss_aoe_and_lifesteal()
 	_test_github_updater_semver()
+	_test_tainted_pride_alt_disabled()
+	_test_three_energy_sin_cards()
+	_test_dominant_sin_and_active_turn_highlight()
+	_test_turn_order_tutorial_math()
+	_test_enemy_card_range_description()
+	_test_deck_sin_scaling_cards()
+	_test_enemy_ai_pathing_modes()
+	_test_wrath_low_hp_cards()
+	_test_boss_repeat_fight_snapshot()
 	print("=== Result: %d passed, %d failed ===" % [_passed, _failed])
 	get_tree().quit(0 if _failed == 0 else 1)
 
@@ -257,3 +266,185 @@ func _test_github_updater_semver() -> void:
 		"assets": [{"name": "HexCard.zip", "browser_download_url": "https://example.com/HexCard.zip", "size": 12345}],
 	}, "0.1.0")
 	_assert(bool(info.get("is_newer", false)) and str(info.get("download_url", "")) == "https://example.com/HexCard.zip", "Updater parses GitHub release asset payload")
+
+func _test_tainted_pride_alt_disabled() -> void:
+	var c := CardLibrary.get_card_by_id(&"immaculate_blade")
+	_assert(c != null and c.has_alt_choice(), "Untainted Immaculate Blade has Step (2) alt choice")
+	c.tainted = true
+	_assert(not c.has_alt_choice(), "Tainted Immaculate Blade hides alt choice")
+	_assert(c.get_highlight_kind_for_mode(false) == &"self", "Tainted Immaculate Blade targets self to exhaust")
+
+func _test_three_energy_sin_cards() -> void:
+	var expected := {
+		Card.Sin.LUST: &"rapture_in_motion",
+		Card.Sin.GLUTTONY: &"world_eaters_maw",
+		Card.Sin.WRATH: &"cataclysm_of_ash",
+		Card.Sin.ENVY: &"shattered_pantheon",
+		Card.Sin.GREED: &"imperial_ransom",
+		Card.Sin.SLOTH: &"eon_of_stone",
+		Card.Sin.PRIDE: &"coronation_of_one",
+	}
+	for s in expected.keys():
+		var card := CardLibrary.get_card_by_id(expected[s])
+		_assert(card != null and card.cost == 3 and (s in card.sins), "3-energy Sin card '%s' exists for sin %d" % [str(expected[s]), int(s)])
+	var lust_3 := CardLibrary.get_card_by_id(&"rapture_in_motion")
+	_assert(lust_3 != null and lust_3.weight == -1, "Rapture in Motion (Lust 3-cost) has weight -1")
+
+func _test_dominant_sin_and_active_turn_highlight() -> void:
+	var old_deck := GameStateNode.deck.duplicate()
+	var old_counts := GameStateNode.sin_counts.duplicate()
+	GameStateNode.sin_counts.clear()
+	GameStateNode.deck = [
+		CardLibrary.get_card_by_id(&"strike"),
+		CardLibrary.get_card_by_id(&"strike"),
+		CardLibrary.get_card_by_id(&"strike"),
+		CardLibrary.get_card_by_id(&"strike"),
+		CardLibrary.get_card_by_id(&"gilded_knuckles"),
+		CardLibrary.get_card_by_id(&"bribe_the_scales"),
+		CardLibrary.get_card_by_id(&"cinder_slash"),
+	]
+	_assert(GameStateNode.get_dominant_sin_name() == "Greed", "Dominant sin is Greed when Greed outnumbers other sins (even with more Neutral cards)")
+	GameStateNode.deck = old_deck
+	GameStateNode.sin_counts = old_counts
+
+	var hf := HexField.new()
+	hf.generate_board(2)
+	var u := Unit.new()
+	u.board = hf
+	u.board_pos = Vector2i.ZERO
+	u.is_active_turn = true
+	hf.set_active_turn_cells(u.get_footprint_cells())
+	_assert(hf.active_turn_cells.has(Vector2i.ZERO), "Active turn cell highlights unit starting hex")
+	u.move_to_cell(Vector2i(1, 0))
+	_assert(hf.active_turn_cells.has(Vector2i(1, 0)) and not hf.active_turn_cells.has(Vector2i.ZERO), "Moving active unit updates active_turn_cells")
+	u.free()
+	hf.free()
+
+func _test_turn_order_tutorial_math() -> void:
+	# Playing both Weight-4 cards + 1 Weight-1 card leaves 2x Weight-1 + 3x Weight-0 = Hand Weight 2 -> 4 + 2 = 6 < 8
+	var heavy1 := CardLibrary.make_card("Leaden Smash", 1, [Card.Sin.WRATH], [Fx.damage(7, 1)], "", "Common", &"tut_leaden_smash", 4)
+	var heavy2 := CardLibrary.make_card("Iron Cleave", 1, [Card.Sin.WRATH], [Fx.damage(7, 1)], "", "Common", &"tut_iron_cleave", 4)
+	var light1 := CardLibrary.make_card("Quick Jab", 1, [Card.Sin.WRATH], [Fx.damage(5, 1)], "", "Common", &"tut_quick_jab", 1)
+	var run_c := CardLibrary.create_walk()
+	var feather := CardLibrary.make_card("Feather Slash", 1, [Card.Sin.LUST], [Fx.damage(6, 1)], "", "Common", &"tut_feather_slash", 0)
+	var base_w := 4
+	var enemy_turn := 8
+	var optimal_turn := base_w + (light1.weight + run_c.weight + feather.weight * 3)
+	var kept_heavy_turn := base_w + (heavy2.weight + run_c.weight + feather.weight * 3)
+	_assert(optimal_turn < enemy_turn, "Playing both Weight-4 cards yields Turn Order %d < %d" % [optimal_turn, enemy_turn])
+	_assert(kept_heavy_turn > enemy_turn, "Keeping one Weight-4 card yields Turn Order %d > %d (lethal)" % [kept_heavy_turn, enemy_turn])
+	_assert(heavy1.weight == 4 and feather.weight == 0, "Tutorial card weights match puzzle design")
+
+func _test_enemy_card_range_description() -> void:
+	var scratch := EnemyEncounters.find_enemy_card_by_id(&"e_quick_scratch")
+	_assert(scratch != null and "Range 1." in scratch.get_description(), "Move+Attack enemy card 'Quick Scratch' includes 'Range 1.' in description")
+	var spark := EnemyEncounters.find_enemy_card_by_id(&"e_spark_drift")
+	_assert(spark != null and "Range 4." in spark.get_description(), "Move+Burn enemy card 'Spark Drift' includes 'Range 4.' in description")
+	var badges := CombatEnemyAI.get_card_intent_badges(spark)
+	var has_rng4 := false
+	for b in badges:
+		if str(b.get("text", "")) == "RNG 4":
+			has_rng4 = true
+	_assert(has_rng4, "Intent badges for 'Spark Drift' include 'RNG 4'")
+
+func _test_deck_sin_scaling_cards() -> void:
+	var same_ids: Array[StringName] = [
+		&"velvet_devotion", &"endless_appetite", &"crimson_crescendo",
+		&"covetous_edge", &"compound_interest", &"monolith_vow", &"sovereign_legion",
+	]
+	for cid in same_ids:
+		var c := CardLibrary.get_card_by_id(cid)
+		_assert(c != null, "Same-Sin scaling card '%s' exists" % String(cid))
+	var cross_pairs := {
+		&"gilded_temptation": [Card.Sin.LUST, Card.Sin.GREED],
+		&"bloodfire_feast": [Card.Sin.WRATH, Card.Sin.GLUTTONY],
+		&"crownbreaker": [Card.Sin.ENVY, Card.Sin.PRIDE],
+		&"vault_of_ages": [Card.Sin.GREED, Card.Sin.SLOTH],
+		&"hibernating_maw": [Card.Sin.SLOTH, Card.Sin.GLUTTONY],
+		&"imperious_fury": [Card.Sin.PRIDE, Card.Sin.WRATH],
+	}
+	for cid in cross_pairs.keys():
+		var c := CardLibrary.get_card_by_id(cid)
+		var pair: Array = cross_pairs[cid]
+		_assert(c != null and (pair[0] in c.sins), "Cross-Sin scaling card '%s' belongs to Sin %d" % [String(cid), int(pair[0])])
+		_assert(c != null and c.effects.size() > 0 and int(c.effects[0].get("deck_sin_type")) == int(pair[1]), "Cross-Sin scaling card '%s' scales with Sin %d" % [String(cid), int(pair[1])])
+
+	var old_deck := GameStateNode.deck.duplicate()
+	GameStateNode.deck = [
+		CardLibrary.get_card_by_id(&"crimson_crescendo"),
+		CardLibrary.get_card_by_id(&"cinder_cone"),
+		CardLibrary.get_card_by_id(&"hellfire_barrage"),
+	]
+	_assert(GameStateNode.count_sin_in_deck(Card.Sin.WRATH) == 3, "count_sin_in_deck counts 3 Wrath cards")
+	_assert(Effect.get_deck_sin_bonus(Card.Sin.WRATH, 1) == 3, "Deck-Sin bonus returns +3 for 3 Wrath cards")
+	GameStateNode.deck = old_deck
+
+func _test_enemy_ai_pathing_modes() -> void:
+	var hf := HexField.new()
+	hf.generate_board(2)
+	# Bridge-like layout: remove all cells except (-2,0), (-1,0), (0,0), (1,0), (2,0)
+	for c in hf.cells.keys():
+		if c.y != 0:
+			hf.cells.erase(c)
+	# Place EMBER_PIT at (0,0) on the single corridor from (-2,0) to (2,0)
+	hf.tile_objects[Vector2i(0, 0)] = HexField.TileObject.EMBER_PIT
+
+	var u := Unit.new()
+	u.board = hf
+	u.board_pos = Vector2i(-2, 0)
+
+	# CAREFUL never crosses EMBER_PIT even if it's the only path
+	u.ai_pathing = Unit.AIPathing.CAREFUL
+	var step_careful := CombatEnemyAI.find_best_step_toward(Vector2i(-1, 0), Vector2i(2, 0), hf, u)
+	_assert(step_careful == Vector2i(-1, 0), "CAREFUL refuses to step onto EMBER_PIT")
+
+	# NORMAL crosses EMBER_PIT when no safe path exists to attack
+	u.ai_pathing = Unit.AIPathing.NORMAL
+	var step_normal_forced := CombatEnemyAI.find_best_step_toward(Vector2i(-1, 0), Vector2i(2, 0), hf, u)
+	_assert(step_normal_forced == Vector2i(0, 0), "NORMAL crosses EMBER_PIT when it is the only path to reach target")
+
+	# NORMAL still NEVER crosses ABYSS_PIT (instant death)
+	hf.tile_objects[Vector2i(0, 0)] = HexField.TileObject.ABYSS_PIT
+	var step_normal_abyss := CombatEnemyAI.find_best_step_toward(Vector2i(-1, 0), Vector2i(2, 0), hf, u)
+	_assert(step_normal_abyss == Vector2i(-1, 0), "NORMAL always avoids ABYSS_PIT instant-death tile")
+
+	# MAD charges straight over ABYSS_PIT
+	u.ai_pathing = Unit.AIPathing.MAD
+	var step_mad := CombatEnemyAI.find_best_step_toward(Vector2i(-1, 0), Vector2i(2, 0), hf, u)
+	_assert(step_mad == Vector2i(0, 0), "MAD takes shortest path regardless of hazards")
+
+	# Verify NORMAL takes a safe detour around EMBER_PIT when one exists
+	hf.cells[Vector2i(-1, 1)] = true
+	hf.cells[Vector2i(0, 1)] = true
+	hf.cells[Vector2i(1, 1)] = true
+	hf.tile_objects[Vector2i(0, 0)] = HexField.TileObject.EMBER_PIT
+	u.ai_pathing = Unit.AIPathing.NORMAL
+	var step_detour := CombatEnemyAI.find_best_step_toward(Vector2i(-1, 0), Vector2i(2, 0), hf, u)
+	_assert(step_detour != Vector2i(0, 0) and step_detour != Vector2i(-1, 0), "NORMAL detours around EMBER_PIT when a safe path exists")
+
+	u.free()
+	hf.free()
+
+func _test_wrath_low_hp_cards() -> void:
+	var ids: Array[StringName] = [&"scarred_fury", &"last_ember", &"bloodletting_roar", &"deathwish_charge", &"martyrs_pyre"]
+	for cid in ids:
+		var c := CardLibrary.get_card_by_id(cid)
+		_assert(c != null and (Card.Sin.WRATH in c.sins), "Wrath low-HP card '%s' exists" % String(cid))
+	var ember := CardLibrary.get_card_by_id(&"last_ember")
+	_assert(ember != null and "missing HP" in ember.get_description(), "Last Ember describes missing HP scaling")
+
+func _test_boss_repeat_fight_snapshot() -> void:
+	GameStateNode.reset_run("Cinder Zealot")
+	GameStateNode.current_hp = 37
+	GameStateNode.souls = 88
+	GameStateNode.corruption = 2
+	GameStateNode.capture_boss_start_snapshot()
+	GameStateNode.current_hp = 0
+	GameStateNode.souls = 12
+	GameStateNode.corruption = 7
+	GameStateNode.boss_retry_used = true
+	_assert(GameStateNode.restore_boss_start_snapshot(), "Boss start snapshot restores successfully")
+	_assert(GameStateNode.current_hp == 37 and GameStateNode.souls == 88 and GameStateNode.corruption == 2, "Boss retry restores exact HP, Souls, and Corruption")
+	_assert(GameStateNode.boss_retry_used, "boss_retry_used remains true so only 1 repeat is allowed")
+	GameStateNode.clear_boss_retry()
+	_assert(not GameStateNode.boss_retry_used and GameStateNode.boss_start_snapshot.is_empty(), "clear_boss_retry resets retry state")

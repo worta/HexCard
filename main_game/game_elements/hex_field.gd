@@ -19,6 +19,7 @@ var highlighted_move: Dictionary = {}
 var highlighted_attack: Dictionary = {}
 var highlighted_self: Dictionary = {}
 var highlighted_aoe: Dictionary = {}
+var active_turn_cells: Dictionary = {} # Vector2i -> bool
 var _pings: Array[Dictionary] = [] # {cell, color, label, time_left}
 var hovered_cell: Vector2i = Vector2i(999, 999)
 var show_coords: bool = false
@@ -63,7 +64,7 @@ func _process(delta: float) -> void:
 			if float(_pings[i]["time_left"]) <= 0.0:
 				_pings.remove_at(i)
 		need_redraw = true
-	if not telegraphed_cells.is_empty() or not highlighted_aoe.is_empty() or not cracking_cells.is_empty() or _has_animated_tile_object():
+	if not telegraphed_cells.is_empty() or not highlighted_aoe.is_empty() or not cracking_cells.is_empty() or not active_turn_cells.is_empty() or _has_animated_tile_object():
 		need_redraw = true
 	if need_redraw:
 		queue_redraw()
@@ -164,6 +165,36 @@ func sync_hazard_fx() -> void:
 				bub.color_ramp = bg
 				bub.emitting = true
 				_hazard_fx_root.add_child(bub)
+			TileObject.ABYSS_PIT:
+				var bh := CPUParticles2D.new()
+				bh.position = pos
+				bh.amount = 18
+				bh.lifetime = 0.72
+				bh.emission_shape = CPUParticles2D.EMISSION_SHAPE_RING
+				bh.emission_ring_radius = hex_size * 0.68
+				bh.emission_ring_inner_radius = hex_size * 0.42
+				bh.gravity = Vector2.ZERO
+				bh.radial_accel_min = -135.0
+				bh.radial_accel_max = -90.0
+				bh.tangential_accel_min = 55.0
+				bh.tangential_accel_max = 90.0
+				bh.scale_amount_min = 2.2
+				bh.scale_amount_max = 4.6
+				var bhg := Gradient.new()
+				bhg.offsets = PackedFloat32Array([0.0, 0.45, 0.85, 1.0])
+				bhg.colors = PackedColorArray([Color(0.75, 0.35, 1.0, 0.0), Color(0.78, 0.32, 1.0, 0.92), Color(1.0, 0.28, 0.55, 0.75), Color(0.05, 0.01, 0.08, 0.0)])
+				bh.color_ramp = bhg
+				bh.emitting = true
+				_hazard_fx_root.add_child(bh)
+
+				var blt := PointLight2D.new()
+				blt.texture = Unit.get_shared_radial_light_texture()
+				blt.position = pos
+				blt.color = Color(0.68, 0.24, 0.96)
+				blt.energy = 0.78
+				blt.texture_scale = 1.5
+				_hazard_fx_root.add_child(blt)
+				_hazard_lights.append(blt)
 
 	for tcell in telegraphed_cells.keys():
 		if not (tcell is Vector2i) or not has_cell(tcell):
@@ -556,6 +587,12 @@ func set_aoe_preview(aoe_cells: Array[Vector2i]) -> void:
 		highlighted_aoe[c] = true
 	queue_redraw()
 
+func set_active_turn_cells(cells_arr: Array[Vector2i]) -> void:
+	active_turn_cells.clear()
+	for c in cells_arr:
+		active_turn_cells[c] = true
+	queue_redraw()
+
 func set_highlights(moves: Array[Vector2i], attacks: Array[Vector2i], self_cells: Array[Vector2i]) -> void:
 	highlighted_move.clear()
 	highlighted_attack.clear()
@@ -756,6 +793,20 @@ func _draw() -> void:
 		var is_move := highlighted_move.has(cell)
 		var is_attack := highlighted_attack.has(cell)
 		var is_self := highlighted_self.has(cell)
+		var obj := get_tile_object(cell)
+
+		# Ground-integrate terrain hazards directly into the hex surface so they don't look like pickup items
+		if obj == TileObject.EMBER_PIT:
+			base_col = base_col.lerp(Color(0.34, 0.09, 0.04, 0.98), 0.75)
+			border_col = Color(1.0, 0.48, 0.14, 0.95)
+		elif obj == TileObject.CURSED_MIRE:
+			base_col = base_col.lerp(Color(0.13, 0.09, 0.28, 0.98), 0.75)
+			border_col = Color(0.56, 0.42, 0.92, 0.90)
+		elif obj == TileObject.ABYSS_PIT:
+			var ap := 0.5 + 0.5 * sin(_fx_time * 4.5)
+			base_col = Color(0.02, 0.01, 0.03, 0.99)
+			border_col = Color(0.76, 0.26 + ap * 0.14, 0.96, 0.98)
+			border_w = 2.6
 
 		if is_move:
 			base_col = Color(0.11, 0.24, 0.33, 0.96)
@@ -808,6 +859,17 @@ func _draw() -> void:
 		closed.append(top_pts[0])
 		draw_polyline(closed, border_col, border_w, true)
 
+		# Active-turn unit tile highlight (pulsing golden-white frame)
+		if active_turn_cells.has(cell):
+			var apulse := 0.5 + 0.5 * sin(_fx_time * 5.2)
+			draw_colored_polygon(_hex_polygon(center, outer_r - 2.0), Color(1.0, 0.88, 0.30, 0.16 + apulse * 0.14))
+			var a_closed := _hex_polygon(center, outer_r - 1.0)
+			a_closed.append(a_closed[0])
+			draw_polyline(a_closed, Color(1.0, 0.92, 0.42, 0.85 + apulse * 0.15), 3.4 + apulse * 1.0, true)
+			var a_inner := _hex_polygon(center, outer_r - 6.0)
+			a_inner.append(a_inner[0])
+			draw_polyline(a_inner, Color(1.0, 0.96, 0.65, 0.55 + apulse * 0.25), 1.8, true)
+
 		# Cracking hex telegraph (collapses into the void next turn!)
 		if cracking_cells.has(cell):
 			var cpulse := 0.5 + 0.5 * sin(_fx_time * 7.0)
@@ -853,10 +915,9 @@ func _draw() -> void:
 			warn_pts.append(warn_pts[0])
 			draw_polyline(warn_pts, Color(1.0, 0.32, 0.22, 0.9), 2.2, true)
 
-		# Procedural TileObject hazard / interactable icons
-		var obj := get_tile_object(cell)
+		# Procedural TileObject hazard / interactable surface & grounded props
 		if obj != TileObject.NONE:
-			_draw_tile_object(center, obj)
+			_draw_tile_object(center, obj, outer_r)
 
 		if show_coords and font != null:
 			draw_string(font, center + Vector2(-16, 5), "%d,%d" % [cell.x, cell.y], HORIZONTAL_ALIGNMENT_CENTER, 32, 11, Color(0.8, 0.75, 0.7, 0.55))
@@ -876,57 +937,77 @@ func _draw() -> void:
 			draw_string_outline(font, pc + Vector2(-50, -hex_size * 0.45), plbl, HORIZONTAL_ALIGNMENT_CENTER, 100, 12, 3, Color(0.05, 0.03, 0.06, alpha))
 			draw_string(font, pc + Vector2(-50, -hex_size * 0.45), plbl, HORIZONTAL_ALIGNMENT_CENTER, 100, 12, Color(pcol.r, pcol.g, pcol.b, alpha))
 
-func _draw_tile_object(c: Vector2, obj: int) -> void:
+func _draw_tile_object(c: Vector2, obj: int, outer_r: float = 52.0) -> void:
 	match obj:
 		TileObject.EMBER_PIT:
-			draw_circle(c, 18.0, Color(0.55, 0.16, 0.06, 0.72))
-			draw_circle(c, 10.0, Color(1.0, 0.48, 0.12, 0.85))
-			draw_arc(c, 18.0, 0, TAU, 16, Color(1.0, 0.62, 0.20, 0.9), 1.8, true)
-			# Flame glyph
-			var flame := PackedVector2Array([c + Vector2(0, -10), c + Vector2(6, 4), c + Vector2(0, 7), c + Vector2(-6, 4)])
-			draw_colored_polygon(flame, Color(1.0, 0.92, 0.55, 0.92))
+			# Full-hex scorched magma bed + glowing lava cracks
+			var inner_hex := _hex_polygon(c, outer_r - 7.0)
+			draw_colored_polygon(inner_hex, Color(0.22, 0.05, 0.03, 0.88))
+			var pulse := 0.5 + 0.5 * sin(_fx_time * 5.2)
+			for k in range(5):
+				var ang := float(k) * TAU / 5.0 + 0.3
+				var mid := c + Vector2(cos(ang + 0.2), sin(ang + 0.2)) * (outer_r * 0.36)
+				var tip := c + Vector2(cos(ang - 0.1), sin(ang - 0.1)) * (outer_r * 0.72)
+				draw_line(c, mid, Color(1.0, 0.44, 0.10, 0.75 + pulse * 0.25), 3.0)
+				draw_line(mid, tip, Color(1.0, 0.72, 0.20, 0.65 + pulse * 0.25), 1.8)
+			draw_circle(c, 11.0, Color(1.0, 0.52, 0.12, 0.80 + pulse * 0.18))
 		TileObject.CRACKED_PILLAR:
-			draw_rect(Rect2(c + Vector2(-13, -19), Vector2(26, 30)), Color(0.24, 0.20, 0.25, 0.98))
-			draw_rect(Rect2(c + Vector2(-15, -22), Vector2(30, 7)), Color(0.36, 0.31, 0.36, 0.98))
-			draw_line(c + Vector2(-4, -14), c + Vector2(5, 4), Color(0.95, 0.74, 0.32, 0.85), 1.8)
-			draw_line(c + Vector2(5, 4), c + Vector2(-2, 10), Color(0.95, 0.74, 0.32, 0.80), 1.5)
+			# Grounded stone pedestal shadow + cracked monolith
+			draw_circle(c + Vector2(0, 10), 18.0, Color(0.03, 0.02, 0.04, 0.68))
+			draw_rect(Rect2(c + Vector2(-16, 4), Vector2(32, 10)), Color(0.16, 0.13, 0.17, 0.98))
+			draw_rect(Rect2(c + Vector2(-13, -21), Vector2(26, 30)), Color(0.24, 0.20, 0.25, 0.98))
+			draw_rect(Rect2(c + Vector2(-15, -24), Vector2(30, 7)), Color(0.36, 0.31, 0.36, 0.98))
+			draw_line(c + Vector2(-4, -15), c + Vector2(5, 3), Color(0.95, 0.74, 0.32, 0.85), 1.8)
+			draw_line(c + Vector2(5, 3), c + Vector2(-2, 9), Color(0.95, 0.74, 0.32, 0.80), 1.5)
 		TileObject.CURSED_MIRE:
-			draw_circle(c, 19.0, Color(0.24, 0.18, 0.46, 0.74))
-			draw_arc(c, 13.0, 0, TAU, 14, Color(0.62, 0.50, 0.94, 0.78), 1.6, true)
-			# Ripple / slow glyph
-			draw_arc(c, 6.0, 0.2, PI - 0.2, 10, Color(0.86, 0.78, 1.0, 0.88), 1.6, true)
-			draw_arc(c, 6.0, PI + 0.2, TAU - 0.2, 10, Color(0.86, 0.78, 1.0, 0.88), 1.6, true)
+			# Full-hex sunken bog surface with slow ripples
+			var mire_hex := _hex_polygon(c, outer_r - 6.5)
+			draw_colored_polygon(mire_hex, Color(0.10, 0.07, 0.22, 0.86))
+			var mp := fmod(_fx_time * 0.55, 1.0)
+			draw_arc(c, outer_r * (0.28 + mp * 0.38), 0, TAU, 20, Color(0.56, 0.44, 0.92, (1.0 - mp) * 0.72), 1.8, true)
+			draw_arc(c, outer_r * 0.42, 0.3, PI - 0.3, 12, Color(0.42, 0.84, 0.62, 0.58), 1.8, true)
+			draw_arc(c, outer_r * 0.42, PI + 0.3, TAU - 0.3, 12, Color(0.42, 0.84, 0.62, 0.58), 1.8, true)
 		TileObject.SOUL_URN:
+			draw_circle(c + Vector2(0, 8), 14.0, Color(0.03, 0.02, 0.04, 0.65))
 			draw_circle(c + Vector2(0, 2), 11.0, Color(0.88, 0.64, 0.20, 0.95))
 			draw_rect(Rect2(c + Vector2(-5, -13), Vector2(10, 7)), Color(0.96, 0.80, 0.38, 0.95))
 			draw_circle(c + Vector2(0, 2), 5.0, Color(1.0, 0.96, 0.75, 0.90))
 			draw_line(c + Vector2(-3, 2), c + Vector2(3, 2), Color(0.45, 0.26, 0.05, 0.9), 1.6)
 			draw_line(c + Vector2(0, -1), c + Vector2(0, 5), Color(0.45, 0.26, 0.05, 0.9), 1.6)
 		TileObject.MIRROR_SHARD:
+			draw_circle(c + Vector2(0, 12), 13.0, Color(0.03, 0.02, 0.04, 0.62))
 			var pts := PackedVector2Array([c + Vector2(0, -17), c + Vector2(11, 0), c + Vector2(0, 17), c + Vector2(-11, 0)])
-			draw_colored_polygon(pts, Color(0.22, 0.74, 0.62, 0.82))
-			draw_line(c + Vector2(0, -13), c + Vector2(0, 13), Color(0.88, 1.0, 0.96, 0.82), 1.6)
-			draw_line(c + Vector2(-6, -4), c + Vector2(6, 4), Color(0.88, 1.0, 0.96, 0.65), 1.4)
+			draw_colored_polygon(pts, Color(0.22, 0.74, 0.62, 0.86))
+			draw_line(c + Vector2(0, -13), c + Vector2(0, 13), Color(0.88, 1.0, 0.96, 0.86), 1.6)
+			draw_line(c + Vector2(-6, -4), c + Vector2(6, 4), Color(0.88, 1.0, 0.96, 0.68), 1.4)
 		TileObject.BELL_OF_ASH:
+			draw_circle(c + Vector2(0, 10), 15.0, Color(0.03, 0.02, 0.04, 0.65))
 			var bell := PackedVector2Array([c + Vector2(-7, -11), c + Vector2(7, -11), c + Vector2(13, 10), c + Vector2(-13, 10)])
 			draw_colored_polygon(bell, Color(0.76, 0.56, 0.24, 0.95))
 			draw_circle(c + Vector2(0, 12), 4.0, Color(0.95, 0.80, 0.40))
 			draw_line(c + Vector2(-9, 10), c + Vector2(9, 10), Color(1.0, 0.90, 0.62, 0.85), 1.6)
 		TileObject.ABYSS_PIT:
-			draw_circle(c, 23.0, Color(0.02, 0.01, 0.04, 0.98))
-			draw_arc(c, 23.0, 0, TAU, 20, Color(0.56, 0.28, 0.82, 0.88), 2.4, true)
-			# Animated swirling void vortex arms
-			for arm in range(3):
-				var base_a := _fx_time * 1.9 + TAU * float(arm) / 3.0
+			# Dramatic full-hex Black Hole / Event Horizon (unmistakably lethal!)
+			var abyss_r := outer_r - 6.0
+			var bh_pulse := 0.5 + 0.5 * sin(_fx_time * 5.0)
+			draw_colored_polygon(_hex_polygon(c, abyss_r), Color(0.01, 0.0, 0.02, 0.99))
+			draw_arc(c, abyss_r * 0.92, 0, TAU, 28, Color(0.76, 0.24, 0.96, 0.72 + bh_pulse * 0.28), 3.0, true)
+			draw_arc(c, abyss_r * 0.72, 0, TAU, 24, Color(1.0, 0.28, 0.55, 0.55 + bh_pulse * 0.30), 2.0, true)
+			# 4 rotating inward-spiraling accretion arms
+			for arm in range(4):
+				var base_a := _fx_time * 2.8 + TAU * float(arm) / 4.0
 				var spiral := PackedVector2Array()
-				for s in range(7):
-					var f := float(s) / 6.0
-					var r := lerpf(3.0, 20.0, f)
-					var a := base_a + f * 2.1
+				for s in range(8):
+					var f := float(s) / 7.0
+					var r := lerpf(4.0, abyss_r * 0.88, f)
+					var a := base_a + f * 2.4
 					spiral.append(c + Vector2(cos(a), sin(a)) * r)
-				draw_polyline(spiral, Color(0.62, 0.30, 0.92, 0.72), 2.0, true)
-			draw_circle(c, 5.5, Color(0.0, 0.0, 0.02, 1.0))
+				draw_polyline(spiral, Color(0.72, 0.32, 0.98, 0.82), 2.2, true)
+			# Singularity core + bright photon ring
+			draw_circle(c, abyss_r * 0.36, Color(0.0, 0.0, 0.0, 1.0))
+			draw_arc(c, abyss_r * 0.36, 0, TAU, 20, Color(0.96, 0.65, 1.0, 0.85 + bh_pulse * 0.15), 1.8, true)
 		TileObject.BOMB_KEG:
+			draw_circle(c + Vector2(0, 10), 15.0, Color(0.03, 0.02, 0.04, 0.68))
 			draw_circle(c + Vector2(0, 2), 13.0, Color(0.68, 0.14, 0.12, 0.98))
 			draw_arc(c + Vector2(0, 2), 13.0, 0, TAU, 16, Color(0.20, 0.16, 0.18, 0.95), 2.0, true)
 			draw_line(c + Vector2(-11, -2), c + Vector2(11, -2), Color(0.24, 0.20, 0.22), 2.0)

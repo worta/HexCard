@@ -49,65 +49,116 @@ static func choose_target_player(enemy: Unit, from: Vector2i, hex_field: HexFiel
 					best = cand
 	return best
 
+static func _has_lethal_hazard(hex_field: HexField, mover: Unit, anchor: Vector2i) -> bool:
+	var fcells: Array[Vector2i] = mover.get_footprint_cells(anchor) if mover != null else [anchor]
+	for fc in fcells:
+		var obj := hex_field.get_tile_object(fc)
+		if obj == HexField.TileObject.ABYSS_PIT or obj == HexField.TileObject.BOMB_KEG:
+			return true
+	return false
+
+static func _has_negative_hazard(hex_field: HexField, mover: Unit, anchor: Vector2i) -> bool:
+	var fcells: Array[Vector2i] = mover.get_footprint_cells(anchor) if mover != null else [anchor]
+	for fc in fcells:
+		var obj := hex_field.get_tile_object(fc)
+		if obj == HexField.TileObject.EMBER_PIT or obj == HexField.TileObject.CURSED_MIRE:
+			return true
+		if hex_field.cracking_cells.has(fc) or hex_field.telegraphed_cells.has(fc):
+			return true
+	return false
+
+static func _is_step_passable(hex_field: HexField, mover: Unit, anchor: Vector2i, allow_negative: bool, allow_lethal: bool) -> bool:
+	if not hex_field.has_cell(anchor):
+		return false
+	if mover != null:
+		if not hex_field.can_unit_occupy(mover, anchor):
+			return false
+	elif hex_field.is_cell_occupied(anchor) or hex_field.is_blocking_object(anchor):
+		return false
+	if not allow_lethal and _has_lethal_hazard(hex_field, mover, anchor):
+		return false
+	if not allow_negative and _has_negative_hazard(hex_field, mover, anchor):
+		return false
+	return true
+
+static func _bfs_first_step(from: Vector2i, goal: Vector2i, hex_field: HexField, mover: Unit, allow_negative: bool, allow_lethal: bool) -> Dictionary:
+	var curr_dist := hex_field.hex_distance(from, goal)
+	if curr_dist <= 1:
+		return {"step": from, "reaches_adj": true, "best_dist": curr_dist}
+	var queue: Array[Vector2i] = [from]
+	var parent: Dictionary = {from: from}
+	var best_node := from
+	var best_dist := curr_dist
+	var head := 0
+	while head < queue.size():
+		var curr: Vector2i = queue[head]
+		head += 1
+		for d in HexField.DIRS:
+			var n := curr + d
+			if parent.has(n):
+				continue
+			if not _is_step_passable(hex_field, mover, n, allow_negative, allow_lethal):
+				continue
+			parent[n] = curr
+			queue.append(n)
+			var nd := hex_field.hex_distance(n, goal)
+			if nd < best_dist:
+				best_dist = nd
+				best_node = n
+			if nd <= 1:
+				head = queue.size()
+				break
+	if best_node == from:
+		return {"step": from, "reaches_adj": false, "best_dist": curr_dist}
+	var step := best_node
+	while parent.get(step, from) != from:
+		step = parent[step]
+	return {"step": step, "reaches_adj": (best_dist <= 1), "best_dist": best_dist}
+
 static func find_best_step_away(from: Vector2i, threat: Vector2i, hex_field: HexField, mover: Unit = null) -> Vector2i:
+	var pathing: int = mover.ai_pathing if mover != null else Unit.AIPathing.NORMAL
 	var best := from
 	var best_dist := hex_field.hex_distance(from, threat)
+	if pathing == Unit.AIPathing.MAD:
+		for d in HexField.DIRS:
+			var n := from + d
+			if _is_step_passable(hex_field, mover, n, true, true):
+				var dist := hex_field.hex_distance(n, threat)
+				if dist > best_dist:
+					best_dist = dist
+					best = n
+		return best
+	# Try strictly safe steps first (for both CAREFUL and NORMAL)
 	for d in HexField.DIRS:
 		var n := from + d
-		if not hex_field.has_cell(n):
-			continue
-		if mover != null:
-			if not hex_field.can_unit_occupy(mover, n):
-				continue
-		elif hex_field.is_cell_occupied(n) or hex_field.is_blocking_object(n):
-			continue
-		var n_obj := hex_field.get_tile_object(n)
-		if n_obj == HexField.TileObject.ABYSS_PIT or n_obj == HexField.TileObject.BOMB_KEG:
-			continue
-		var dist := hex_field.hex_distance(n, threat)
-		if dist > best_dist:
-			best_dist = dist
-			best = n
+		if _is_step_passable(hex_field, mover, n, false, false):
+			var dist := hex_field.hex_distance(n, threat)
+			if dist > best_dist:
+				best_dist = dist
+				best = n
+	if best == from and pathing == Unit.AIPathing.NORMAL:
+		for d in HexField.DIRS:
+			var n := from + d
+			if _is_step_passable(hex_field, mover, n, true, false):
+				var dist := hex_field.hex_distance(n, threat)
+				if dist > best_dist:
+					best_dist = dist
+					best = n
 	return best
 
 static func find_best_step_toward(from: Vector2i, goal: Vector2i, hex_field: HexField, mover: Unit = null) -> Vector2i:
-	var best := from
-	var curr_dist := hex_field.hex_distance(from, goal)
-	var best_dist := curr_dist
-	for d in HexField.DIRS:
-		var n := from + d
-		if not hex_field.has_cell(n):
-			continue
-		if mover != null:
-			if not hex_field.can_unit_occupy(mover, n):
-				continue
-		elif hex_field.is_cell_occupied(n) or hex_field.is_blocking_object(n):
-			continue
-		var n_obj := hex_field.get_tile_object(n)
-		if n_obj == HexField.TileObject.ABYSS_PIT or n_obj == HexField.TileObject.BOMB_KEG:
-			continue
-		var dist := hex_field.hex_distance(n, goal)
-		if dist < best_dist:
-			best_dist = dist
-			best = n
-	# If strictly closer hexes are blocked (e.g. behind a pillar or ally), sidestep around!
-	if best == from:
-		for d in HexField.DIRS:
-			var n := from + d
-			if not hex_field.has_cell(n):
-				continue
-			if mover != null:
-				if not hex_field.can_unit_occupy(mover, n):
-					continue
-			elif hex_field.is_cell_occupied(n) or hex_field.is_blocking_object(n):
-				continue
-			var n_obj := hex_field.get_tile_object(n)
-			if n_obj == HexField.TileObject.ABYSS_PIT or n_obj == HexField.TileObject.BOMB_KEG:
-				continue
-			var dist := hex_field.hex_distance(n, goal)
-			if dist <= curr_dist:
-				return n
-	return best
+	var pathing: int = mover.ai_pathing if mover != null else Unit.AIPathing.NORMAL
+	if pathing == Unit.AIPathing.MAD:
+		return _bfs_first_step(from, goal, hex_field, mover, true, true)["step"]
+	if pathing == Unit.AIPathing.CAREFUL:
+		return _bfs_first_step(from, goal, hex_field, mover, false, false)["step"]
+	var safe_res := _bfs_first_step(from, goal, hex_field, mover, false, false)
+	if bool(safe_res["reaches_adj"]):
+		return safe_res["step"]
+	var hazard_res := _bfs_first_step(from, goal, hex_field, mover, true, false)
+	if bool(hazard_res["reaches_adj"]) or int(hazard_res["best_dist"]) < int(safe_res["best_dist"]):
+		return hazard_res["step"]
+	return safe_res["step"]
 
 static func inspect_enemy_card(enemy: Unit, card: Card) -> Dictionary:
 	var info := {"move_steps": 0, "has_attack": false, "damage": 0, "range": enemy.attack_range, "retreat_steps": 0}
@@ -224,6 +275,9 @@ static func get_card_intent_badges(card: Card, owner_unit: Unit = null) -> Array
 			badges.append({"text": ("FREE %d" if is_free else "DMG %d") % (us.unleashed_damage if is_free else us.shackled_damage), "color": Color(1.0, 0.34, 0.24) if is_free else Color(0.90, 0.56, 0.34)})
 		else:
 			badges.append({"text": "SPC", "color": Color(0.76, 0.48, 0.98)})
+	var enemy_rng := card.get_enemy_target_range(false)
+	if enemy_rng > 0:
+		badges.append({"text": "RNG %d" % enemy_rng, "color": Color(0.86, 0.78, 0.56)})
 	if badges.is_empty():
 		badges.append({"text": "SPC", "color": Color(0.65, 0.62, 0.60)})
 	return badges

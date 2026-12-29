@@ -50,8 +50,92 @@ func _on_card_editor():
 	EventBus.scene_change_requested.emit(Main.SCENES.CARD_EDITOR, {})
 
 func _on_tutorial():
-	GameStateNode.reset_run("Penitent")
+	var layer := CanvasLayer.new()
+	layer.layer = 30
+	add_child(layer)
+
+	var dimmer := ColorRect.new()
+	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dimmer.color = Color(0.02, 0.01, 0.03, 0.84)
+	dimmer.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(dimmer)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.theme_type_variation = &"OverlayPanel"
+	panel.custom_minimum_size = Vector2(680, 0)
+	center.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 16)
+	panel.add_child(vb)
+
+	var hdr := Label.new()
+	hdr.theme_type_variation = &"HeaderLabel"
+	hdr.text = "SELECT TUTORIAL"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.modulate = Color(1.0, 0.88, 0.42)
+	vb.add_child(hdr)
+
+	var sub := Label.new()
+	sub.theme_type_variation = &"MutedLabel"
+	sub.text = "Choose which training encounter to enter:"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 18)
+	vb.add_child(sub)
+
+	var basic_btn := Button.new()
+	basic_btn.theme_type_variation = &"AccentButton"
+	basic_btn.text = "Basic Combat"
+	basic_btn.custom_minimum_size = Vector2(0, 54)
+	basic_btn.pressed.connect(func():
+		layer.queue_free()
+		_start_basic_tutorial()
+	)
+	vb.add_child(basic_btn)
+
+	var basic_desc := Label.new()
+	basic_desc.theme_type_variation = &"MutedLabel"
+	basic_desc.text = "Learn Energy, step-by-step movement, targeting, intents, and combat basics."
+	basic_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	basic_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	basic_desc.add_theme_font_size_override("font_size", 15)
+	vb.add_child(basic_desc)
+
+	var turn_btn := Button.new()
+	turn_btn.theme_type_variation = &"AccentButton"
+	turn_btn.text = "Turn Order & Card Weight"
+	turn_btn.custom_minimum_size = Vector2(0, 54)
+	turn_btn.pressed.connect(func():
+		layer.queue_free()
+		_start_turn_order_tutorial()
+	)
+	vb.add_child(turn_btn)
+
+	var turn_desc := Label.new()
+	turn_desc.theme_type_variation = &"MutedLabel"
+	turn_desc.text = "Survive at 4 HP: play heavy cards to draw light ones and steal a second turn before the enemy strikes."
+	turn_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	turn_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	turn_desc.add_theme_font_size_override("font_size", 15)
+	vb.add_child(turn_desc)
+
+	var back_btn := Button.new()
+	back_btn.theme_type_variation = &"SecondaryButton"
+	back_btn.text = "Back"
+	back_btn.custom_minimum_size = Vector2(180, 44)
+	back_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back_btn.pressed.connect(func(): layer.queue_free())
+	vb.add_child(back_btn)
+
+func _start_basic_tutorial():
+	GameStateNode.reset_run("Velvet Dancer")
 	GameStateNode.is_tutorial_mode = true
+	GameStateNode.tutorial_kind = "basic"
 	var tut_lvl := Level.new()
 	tut_lvl.act_number = 1
 	tut_lvl.level_name = "Tutorial — The First Gate"
@@ -65,6 +149,38 @@ func _on_tutorial():
 	var imp := EnemyEncounters.create_chaff_imp(Vector2i(1, 0), 0.85)
 	imp["name"] = "Training Imp"
 	tut_lvl.enemy_configs = [imp]
+	EventBus.scene_change_requested.emit(Main.SCENES.GAME, {"level": tut_lvl})
+
+func _start_turn_order_tutorial():
+	GameStateNode.reset_run("Cinder Zealot")
+	GameStateNode.is_tutorial_mode = true
+	GameStateNode.tutorial_kind = "turn_order"
+	var tut_lvl := Level.new()
+	tut_lvl.act_number = 1
+	tut_lvl.level_name = "Tutorial — Turn Order & Weight"
+	tut_lvl.sin_type = Card.Sin.WRATH
+	tut_lvl.demon_name = "Training Executioner"
+	tut_lvl.description = "Play heavy cards first, redraw light cards, and steal an extra turn before the Executioner strikes."
+	tut_lvl.demon_offer = ""
+	tut_lvl.is_boss = false
+	tut_lvl.board_radius = 2
+	tut_lvl.reward_souls = 0
+	tut_lvl.enemy_configs = [{
+		"name": "Training Executioner",
+		"tier": Unit.EnemyTier.STANDARD,
+		"hand_size": 1,
+		"fixed_order": true,
+		"hp": 26,
+		"atk": 8,
+		"range": 1,
+		"base_weight": 4,
+		"sin": Card.Sin.WRATH,
+		"color": Color(0.85, 0.20, 0.18),
+		"pos": Vector2i(0, 0),
+		"deck_cards": [
+			CardLibrary.make_card("Executioner's Chop", 1, [Card.Sin.WRATH], [Fx.damage(8, 1)], "Lethal strike.", "Common", &"tut_exec_strike", 4),
+		],
+	}]
 	EventBus.scene_change_requested.emit(Main.SCENES.GAME, {"level": tut_lvl})
 
 func _on_bestiary() -> void:

@@ -24,6 +24,9 @@ var active_node_name: String = ""
 var run_active: bool = false
 var run_won: bool = false
 var is_tutorial_mode: bool = false
+var tutorial_kind: String = "basic"
+var boss_retry_used: bool = false
+var boss_start_snapshot: Dictionary = {}
 var bonus_strength: int = 0
 var base_turn_weight: int = 4
 var relics: Array[StringName] = []
@@ -195,6 +198,7 @@ func reset_run(character_name: String = "Fallen Sovereign", chosen_venial_sin: i
 	for s in Card.Sin.values():
 		sin_counts[s] = 0
 	current_act = 1
+	clear_boss_retry()
 	cleared_nodes.clear()
 	map_cleared_ids.clear()
 	map_current_id = ""
@@ -241,14 +245,82 @@ func set_run_outcome(won: bool, ending: String = "") -> void:
 func get_base_turn_weight_for_class(character_name: String) -> int:
 	return int(Player.get_class_stats(character_name).get("base_weight", 4))
 
+func clear_boss_retry() -> void:
+	boss_retry_used = false
+	boss_start_snapshot.clear()
+
+func capture_boss_start_snapshot() -> void:
+	var deck_copy: Array[Card] = []
+	for c in deck:
+		if c != null:
+			deck_copy.append(c.duplicate(true) as Card)
+	boss_start_snapshot = {
+		"current_hp": current_hp,
+		"max_hp": max_hp,
+		"souls": souls,
+		"corruption": corruption,
+		"bonus_strength": bonus_strength,
+		"base_turn_weight": base_turn_weight,
+		"sin_counts": sin_counts.duplicate(true),
+		"deck": deck_copy,
+		"relics": relics.duplicate(),
+		"virtues": virtues.duplicate(),
+	}
+
+func restore_boss_start_snapshot() -> bool:
+	if boss_start_snapshot.is_empty():
+		return false
+	current_hp = int(boss_start_snapshot.get("current_hp", current_hp))
+	max_hp = int(boss_start_snapshot.get("max_hp", max_hp))
+	souls = int(boss_start_snapshot.get("souls", souls))
+	corruption = int(boss_start_snapshot.get("corruption", corruption))
+	bonus_strength = int(boss_start_snapshot.get("bonus_strength", bonus_strength))
+	base_turn_weight = int(boss_start_snapshot.get("base_turn_weight", base_turn_weight))
+	sin_counts = (boss_start_snapshot.get("sin_counts", {}) as Dictionary).duplicate(true)
+	deck.clear()
+	for c in boss_start_snapshot.get("deck", []):
+		if c is Card:
+			deck.append((c as Card).duplicate(true) as Card)
+	relics.clear()
+	for r in boss_start_snapshot.get("relics", []):
+		relics.append(r)
+	virtues.clear()
+	for v in boss_start_snapshot.get("virtues", []):
+		virtues.append(v)
+	return true
+
+func count_sin_in_deck(sin_type: int) -> int:
+	var cnt := 0
+	for c in deck:
+		if c != null and (sin_type in c.sins):
+			cnt += 1
+	return cnt
+
 func get_dominant_sin_name() -> String:
+	var deck_counts: Dictionary = {}
+	for c in deck:
+		if c == null:
+			continue
+		for s in c.sins:
+			var si := int(s)
+			if Card.SIN_NAMES.has(si):
+				deck_counts[si] = int(deck_counts.get(si, 0)) + 1
 	var best_sin := -1
 	var best_count := 0
-	for s in sin_counts.keys():
-		var c: int = int(sin_counts[s])
-		if c > best_count:
+	var best_played := -1
+	for s in deck_counts.keys():
+		var c: int = int(deck_counts[s])
+		var played: int = int(sin_counts.get(s, 0))
+		if c > best_count or (c == best_count and played > best_played):
 			best_count = c
+			best_played = played
 			best_sin = int(s)
+	if best_sin < 0:
+		for s in sin_counts.keys():
+			var c: int = int(sin_counts[s])
+			if c > best_count:
+				best_count = c
+				best_sin = int(s)
 	if best_sin < 0:
 		return "None"
 	return Card.SIN_NAMES.get(best_sin, "None")

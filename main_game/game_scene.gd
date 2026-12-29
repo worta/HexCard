@@ -70,6 +70,7 @@ var selected_card_ui: CardUI = null
 var selected_card: Card = null
 var selected_use_alt: bool = false
 var valid_target_cells: Dictionary = {}
+var _active_turn_unit: Unit = null
 
 # Dynamic HUD elements
 var title_label: Label
@@ -91,6 +92,11 @@ var _world_env: WorldEnvironment = null
 var _ambient_particles: CPUParticles2D = null
 var _actor_spotlight: PointLight2D = null
 var _custom_tooltip_layer: CanvasLayer = null
+var _hand_base_y: float = 710.0
+var _hand_collapsed: bool = false
+var _hand_manual_open: bool = false
+var _hand_tween: Tween = null
+var hand_toggle_btn: Button = null
 var choice_bar: HBoxContainer
 var choice_primary_btn: Button
 var choice_alt_btn: Button
@@ -122,7 +128,10 @@ func _ready():
 	vfx = CardVfx.new()
 	vfx.z_index = 40
 	add_child(vfx)
+	hex_field.position = Vector2(990, 408)
 	_base_board_pos = hex_field.position
+	if hand != null:
+		_hand_base_y = hand.position.y
 
 	_build_hud()
 	_setup_combat()
@@ -157,6 +166,7 @@ func _ready():
 
 func _exit_tree() -> void:
 	GameStateNode.is_tutorial_mode = false
+	GameStateNode.tutorial_kind = "basic"
 	if NetworkManager.remote_card_play_received.is_connected(_on_remote_card_play):
 		NetworkManager.remote_card_play_received.disconnect(_on_remote_card_play)
 	if NetworkManager.remote_end_turn_received.is_connected(_on_remote_end_turn):
@@ -187,11 +197,11 @@ func _exit_tree() -> void:
 		NetworkManager.coop_player_hp_synced.disconnect(_on_coop_player_hp_synced)
 
 func _build_hud() -> void:
-	# Top bar
+	# Top bar (sleek 58px height so top hexes stay completely unobstructed)
 	var top_bar := PanelContainer.new()
 	top_bar.theme_type_variation = &"TopBarPanel"
 	top_bar.position = Vector2(0, 0)
-	top_bar.size = Vector2(1980, 74)
+	top_bar.size = Vector2(1980, 58)
 	var tb_style := top_bar.get_theme_stylebox("panel", "TopBarPanel").duplicate() as StyleBoxFlat
 	if tb_style != null:
 		tb_style.border_color = Card.SIN_COLORS.get(level.sin_type if level else Card.Sin.LUST, Color(0.8, 0.3, 0.3))
@@ -222,6 +232,13 @@ func _build_hud() -> void:
 		sync_btn.custom_minimum_size = Vector2(126, 42)
 		sync_btn.pressed.connect(_broadcast_full_state)
 		hbox.add_child(sync_btn)
+
+	var deck_btn := Button.new()
+	deck_btn.theme_type_variation = &"SecondaryButton"
+	deck_btn.text = "Deck"
+	deck_btn.custom_minimum_size = Vector2(96, 42)
+	deck_btn.pressed.connect(_open_deck_peek_overlay)
+	hbox.add_child(deck_btn)
 
 	var map_btn := Button.new()
 	map_btn.theme_type_variation = &"SecondaryButton"
@@ -323,16 +340,16 @@ func _build_hud() -> void:
 	inspect_card_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inspect_panel.add_child(inspect_card_host)
 
-	# Turn order strip (top-center under top bar)
+	# Turn order strip (top-center under top bar, above board)
 	var to_panel := PanelContainer.new()
-	to_panel.position = Vector2(560, 82)
-	to_panel.size = Vector2(860, 44)
+	to_panel.position = Vector2(560, 62)
+	to_panel.size = Vector2(860, 40)
 	hud_layer.add_child(to_panel)
 
 	# Relics & Virtues badge strip (top-left under top bar)
 	relics_bar = HBoxContainer.new()
-	relics_bar.position = Vector2(20, 84)
-	relics_bar.size = Vector2(520, 38)
+	relics_bar.position = Vector2(20, 64)
+	relics_bar.size = Vector2(520, 36)
 	relics_bar.add_theme_constant_override("separation", 6)
 	hud_layer.add_child(relics_bar)
 
@@ -341,11 +358,11 @@ func _build_hud() -> void:
 	turn_order_bar.add_theme_constant_override("separation", 10)
 	to_panel.add_child(turn_order_bar)
 
-	# Active powers strip (right below turn order bar)
+	# Active powers strip (top-right under top bar so it never overlaps top hexes)
 	powers_bar = HBoxContainer.new()
-	powers_bar.position = Vector2(560, 132)
-	powers_bar.size = Vector2(860, 34)
-	powers_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	powers_bar.position = Vector2(1440, 64)
+	powers_bar.size = Vector2(520, 36)
+	powers_bar.alignment = BoxContainer.ALIGNMENT_END
 	powers_bar.add_theme_constant_override("separation", 8)
 	powers_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(powers_bar)
@@ -358,9 +375,9 @@ func _build_hud() -> void:
 	player_status_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(player_status_bar)
 
-	# Choice card mode toggle bar (shown when a card with alt_effects is selected)
+	# Choice card mode toggle bar (below the board, clear of hexes when hand collapses)
 	choice_bar = HBoxContainer.new()
-	choice_bar.position = Vector2(720, 624)
+	choice_bar.position = Vector2(720, 732)
 	choice_bar.size = Vector2(540, 40)
 	choice_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	choice_bar.add_theme_constant_override("separation", 14)
@@ -393,7 +410,7 @@ func _build_hud() -> void:
 	hp_style.content_margin_top = 4
 	hp_style.content_margin_bottom = 4
 	hint_pill.add_theme_stylebox_override("panel", hp_style)
-	hint_pill.position = Vector2(560, 672)
+	hint_pill.position = Vector2(560, 692)
 	hint_pill.size = Vector2(860, 34)
 	hint_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(hint_pill)
@@ -441,6 +458,18 @@ func _build_hud() -> void:
 	quick_turns_check.tooltip_text = "Speed up enemy turns and card preview holds."
 	quick_turns_check.toggled.connect(func(on: bool): quick_turns = on)
 	hud_layer.add_child(quick_turns_check)
+
+	hand_toggle_btn = Button.new()
+	hand_toggle_btn.theme_type_variation = &"SecondaryButton"
+	hand_toggle_btn.text = "▼ Hide Hand"
+	hand_toggle_btn.position = Vector2(1706, 868)
+	hand_toggle_btn.custom_minimum_size = Vector2(190, 36)
+	hand_toggle_btn.focus_mode = Control.FOCUS_NONE
+	hand_toggle_btn.pressed.connect(func():
+		_hand_manual_open = _hand_collapsed
+		_set_hand_collapsed(not _hand_collapsed)
+	)
+	hud_layer.add_child(hand_toggle_btn)
 
 	# Scrollable Played Cards History panel (right side, cleanly above Quick Turns)
 	played_history_panel = PanelContainer.new()
@@ -619,13 +648,15 @@ func _trigger_screen_shake(strength: float) -> void:
 	_shake_strength = maxf(_shake_strength, strength)
 
 func _setup_combat() -> void:
+	if level != null and level.is_boss and not GameStateNode.is_tutorial_mode and not NetworkManager.is_multiplayer and not GameStateNode.boss_retry_used:
+		GameStateNode.capture_boss_start_snapshot()
 	for c in units_container.get_children():
 		c.queue_free()
 	enemies.clear()
 	_clear_played_history()
 
 	var board_radius: int = level.board_radius if level else 3
-	hex_field.hex_size = 58.0
+	hex_field.hex_size = 52.0
 	hex_field.theme_accent = Card.SIN_COLORS.get(level.sin_type if level else Card.Sin.LUST, Color(0.88, 0.25, 0.6))
 	hex_field.generate_board(board_radius)
 	_setup_atmosphere()
@@ -734,7 +765,7 @@ func _setup_combat() -> void:
 			for cell_k in hex_field.tile_objects.keys():
 				hdata.append([cell_k, int(hex_field.tile_objects[cell_k])])
 			NetworkManager.sync_hazards(hdata)
-	elif not has_layout:
+	elif not has_layout and not (GameStateNode.is_tutorial_mode and GameStateNode.tutorial_kind == "turn_order"):
 		hex_field.generate_hazards(randi_range(3, 4) + extra_hazards, reserved)
 
 	# Build draw pile from deep duplicates so combat-only changes (e.g. weight) don't persist
@@ -806,6 +837,8 @@ func _setup_combat() -> void:
 	for i in range(enemies.size()):
 		enemies[i].turn_order_value = enemies[i].base_turn_weight + enemies[i].get_enemy_hand_weight() + i
 		enemies[i].last_turn_seq = -50 + i
+	if GameStateNode.is_tutorial_mode and GameStateNode.tutorial_kind == "turn_order":
+		_apply_turn_order_tutorial_setup()
 	if NetworkManager.is_multiplayer and coop_players.size() > 0:
 		_placement_phase = true
 		is_player_turn = false
@@ -829,6 +862,7 @@ func _start_player_turn(redraw_hand: bool = true) -> void:
 	if combat_over:
 		return
 	is_player_turn = true
+	_set_active_turn_unit(player)
 	sins_played_this_turn = 0
 	unique_sins_this_turn.clear()
 	_sin_variety_triggered_this_turn = false
@@ -1295,6 +1329,9 @@ func _on_card_clicked(card_ui: CardUI, card: Card) -> void:
 	if not card.has_alt_choice() and is_instance_valid(player) and card.get_highlight_kind_for_mode(false) == &"self":
 		if valid_target_cells.size() == 1 and valid_target_cells.has(player.board_pos):
 			_on_hex_clicked(player.board_pos)
+			return
+	if not _hand_manual_open:
+		_set_hand_collapsed(true)
 
 func _set_selected_mode(use_alt: bool) -> void:
 	if selected_card == null or not selected_card.has_alt_choice():
@@ -1379,6 +1416,24 @@ func _compute_and_show_targets(card: Card) -> void:
 
 	hex_field.set_highlights(move_cells, attack_cells, self_cells)
 
+func _set_hand_collapsed(collapsed: bool) -> void:
+	_hand_collapsed = collapsed
+	if hand_toggle_btn != null and is_instance_valid(hand_toggle_btn):
+		hand_toggle_btn.text = "▲ Show Hand" if collapsed else "▼ Hide Hand"
+	if hand == null or not is_instance_valid(hand):
+		return
+	var target_y := 946.0 if collapsed else _hand_base_y
+	var target_a := 0.42 if collapsed else 1.0
+	if DisplayServer.get_name() == "headless" or not is_inside_tree():
+		hand.position.y = target_y
+		hand.modulate.a = target_a
+		return
+	if _hand_tween != null and _hand_tween.is_valid():
+		_hand_tween.kill()
+	_hand_tween = create_tween()
+	_hand_tween.tween_property(hand, "position:y", target_y, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_hand_tween.parallel().tween_property(hand, "modulate:a", target_a, 0.18)
+
 func _clear_selection() -> void:
 	selected_card_ui = null
 	selected_card = null
@@ -1387,6 +1442,8 @@ func _clear_selection() -> void:
 	_clear_damage_preview()
 	if choice_bar != null:
 		choice_bar.visible = false
+	_hand_manual_open = false
+	_set_hand_collapsed(false)
 	hand.clear_selection()
 	hex_field.clear_highlights()
 
@@ -1764,6 +1821,7 @@ func _on_coop_active_peer_synced(next_peer_id: int) -> void:
 		_start_player_turn(false)
 	else:
 		is_player_turn = false
+		_set_active_turn_unit(coop_players.get(active_actor_peer, null))
 		end_turn_btn.disabled = true
 		hint_label.text = "Waiting for %s's turn..." % NetworkManager.get_peer_display_name(active_actor_peer)
 		_refresh_hud()
@@ -1961,6 +2019,58 @@ func _open_map_peek_overlay() -> void:
 	)
 	vb.add_child(close_btn)
 
+func _open_deck_peek_overlay() -> void:
+	var vb := _create_overlay()
+	var hdr := Label.new()
+	hdr.theme_type_variation = &"HeaderLabel"
+	hdr.text = "RUN DECK (%d cards)  •  Dominant Sin: %s" % [GameStateNode.deck.size(), GameStateNode.get_dominant_sin_name()]
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(hdr)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(960, 480)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(scroll)
+
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	scroll.add_child(grid)
+
+	for c in GameStateNode.deck:
+		if c == null:
+			continue
+		var ui := CardUI.new()
+		ui.setup(c, true)
+		grid.add_child(ui)
+
+	var close_btn := Button.new()
+	close_btn.theme_type_variation = &"AccentButton"
+	close_btn.text = "Return to Combat"
+	close_btn.custom_minimum_size = Vector2(240, 52)
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close_btn.pressed.connect(func():
+		if overlay_layer != null and is_instance_valid(overlay_layer):
+			overlay_layer.queue_free()
+			overlay_layer = null
+			overlay_panel = null
+	)
+	vb.add_child(close_btn)
+
+func _set_active_turn_unit(unit: Unit) -> void:
+	if _active_turn_unit != null and is_instance_valid(_active_turn_unit):
+		_active_turn_unit.is_active_turn = false
+		_active_turn_unit.queue_redraw()
+	_active_turn_unit = unit
+	if unit != null and is_instance_valid(unit) and unit.hp > 0:
+		unit.is_active_turn = true
+		unit.queue_redraw()
+		if hex_field != null:
+			hex_field.set_active_turn_cells(unit.get_footprint_cells())
+	elif hex_field != null:
+		hex_field.set_active_turn_cells([])
+
 func _on_card_right_clicked(_card_ui: CardUI, card: Card) -> void:
 	if card == null or inspect_overlay == null:
 		return
@@ -2049,6 +2159,37 @@ const _TUT_STEPS: Array[Dictionary] = [
 	{"title": "6/6 — Defeat the Training Imp!", "body": "Close this tip and defeat the Training Imp to complete the tutorial.\n(Tip: Move close and use Strike, or end your turn to watch turn order advance.)"},
 ]
 
+const _TUT_TURN_ORDER_STEPS: Array[Dictionary] = [
+	{"title": "1/3 — Lethal Threat at 4 HP", "body": "You only have 4 HP! The Training Executioner (26 HP) will strike for 8 damage at Turn Order 8.\nYou cannot kill it in one turn (your best combo deals 19 damage, leaving it at 7 HP)."},
+	{"title": "2/3 — Shed Your Heavy Cards", "body": "At the end of your turn, you redraw to 5 cards. Your Turn Order increases by:\nBase Weight (4) + New Hand's Total Weight.\nPlay BOTH Weight-4 cards (Leaden Smash & Iron Cleave) + 1 Quick Jab (19 dmg).\nYou'll keep only 2 Weight-1 cards and draw Weight-0 Feather Slashes -> Hand Weight 2 -> Turn Order 6 (< 8)!"},
+	{"title": "3/3 — Steal a Second Turn!", "body": "Because 6 < 8, you act AGAIN before the Executioner and finish its remaining 7 HP!\n(Warning: If you keep even ONE Weight-4 card in hand, your Turn Order becomes 9+ and the Executioner kills you.)"},
+]
+
+func _apply_turn_order_tutorial_setup() -> void:
+	if is_instance_valid(player) and hex_field != null:
+		player.board_pos = Vector2i(-1, 0)
+		hex_field.register_unit(player, Vector2i(-1, 0))
+		player.position = player.get_visual_position(hex_field, Vector2i(-1, 0))
+		player.max_hp = 30
+		player.hp = 4
+		player.base_turn_weight = 4
+		player.turn_order_value = 0
+		player.last_turn_seq = -100
+		player.queue_redraw()
+	if enemies.size() > 0 and is_instance_valid(enemies[0]):
+		enemies[0].turn_order_value = 8
+		enemies[0].last_turn_seq = -50
+	current_hand.clear()
+	discard_pile.clear()
+	draw_pile.clear()
+	current_hand.append(CardLibrary.make_card("Leaden Smash", 1, [Card.Sin.WRATH], [Fx.damage(7, 1)], "Crushing blow, heavy to carry.", "Common", &"tut_leaden_smash", 4))
+	current_hand.append(CardLibrary.make_card("Iron Cleave", 1, [Card.Sin.WRATH], [Fx.damage(7, 1)], "Heavy iron arc.", "Common", &"tut_iron_cleave", 4))
+	current_hand.append(CardLibrary.make_card("Quick Jab", 1, [Card.Sin.WRATH], [Fx.damage(5, 1)], "Light, nimble strike.", "Common", &"tut_quick_jab", 1))
+	current_hand.append(CardLibrary.make_card("Quick Jab", 1, [Card.Sin.WRATH], [Fx.damage(5, 1)], "Light, nimble strike.", "Common", &"tut_quick_jab", 1))
+	current_hand.append(CardLibrary.create_walk())
+	for _i in range(5):
+		draw_pile.append(CardLibrary.make_card("Feather Slash", 1, [Card.Sin.LUST], [Fx.damage(6, 1)], "Weightless finishing cut.", "Common", &"tut_feather_slash", 0))
+
 func _show_tutorial_coach() -> void:
 	if _tut_layer != null and is_instance_valid(_tut_layer):
 		_tut_layer.queue_free()
@@ -2097,19 +2238,21 @@ func _show_tutorial_coach() -> void:
 	skip_btn.text = "Close"
 	btn_row.add_child(skip_btn)
 
+	var tut_steps: Array[Dictionary] = _TUT_TURN_ORDER_STEPS if GameStateNode.tutorial_kind == "turn_order" else _TUT_STEPS
+
 	var render := func():
-		var st: Dictionary = _TUT_STEPS[_tut_step]
+		var st: Dictionary = tut_steps[_tut_step]
 		hdr.text = st["title"]
 		body.text = st["body"]
 		prev_btn.disabled = (_tut_step <= 0)
-		next_btn.text = "Start Fight" if _tut_step >= _TUT_STEPS.size() - 1 else "Next"
+		next_btn.text = "Start Fight" if _tut_step >= tut_steps.size() - 1 else "Next"
 
 	prev_btn.pressed.connect(func():
 		_tut_step = maxi(0, _tut_step - 1)
 		render.call()
 	)
 	next_btn.pressed.connect(func():
-		if _tut_step >= _TUT_STEPS.size() - 1:
+		if _tut_step >= tut_steps.size() - 1:
 			_tut_layer.queue_free()
 			_tut_layer = null
 		else:
@@ -2355,6 +2498,7 @@ func _advance_turn_order() -> void:
 			_refresh_hud()
 			return
 		hint_label.text = "%s is acting..." % actor.unit_name
+		_set_active_turn_unit(actor)
 		_refresh_hud()
 		if NetworkManager.is_multiplayer and NetworkManager.is_host:
 			await _run_host_enemy_turn(actor)
@@ -2367,6 +2511,7 @@ func _advance_turn_order() -> void:
 				actor.turn_order_value += actor.base_turn_weight + actor.get_enemy_hand_weight()
 		_active_intent_enemy = null
 		_active_intent_card = null
+		_set_active_turn_unit(null)
 		_refresh_hud()
 
 func _run_host_enemy_turn(enemy: Unit) -> void:
@@ -2477,6 +2622,7 @@ func _on_coop_enemy_turn_synced(enemy_index: int, action: Dictionary) -> void:
 	var c_idx: int = int(action.get("card_idx", 0))
 
 	if is_first_card:
+		_set_active_turn_unit(enemy)
 		_apply_boss_turn_scaling(enemy)
 		enemy.reset_shield()
 		enemy.tick_turn_statuses()
@@ -3284,6 +3430,11 @@ func _refresh_enemy_intents() -> void:
 			var tag_pill := _make_status_pill(str(ai_tag["label"]), ai_tag["color"] as Color, str(ai_tag["tooltip"]))
 			top.add_child(tag_pill)
 
+		var path_tag := e.get_pathing_tag()
+		if not path_tag.is_empty():
+			var path_pill := _make_status_pill(str(path_tag["label"]), path_tag["color"] as Color, str(path_tag["tooltip"]))
+			top.add_child(path_pill)
+
 		var stat_lbl := Label.new()
 		stat_lbl.theme_type_variation = &"MutedLabel"
 		stat_lbl.text = "%d/%d  Wt %d" % [e.hp, e.max_hp, e.get_enemy_hand_weight()]
@@ -3801,8 +3952,11 @@ func _create_overlay() -> VBoxContainer:
 
 func _show_victory_overlay() -> void:
 	end_turn_btn.disabled = true
+	GameStateNode.clear_boss_retry()
 	if GameStateNode.is_tutorial_mode:
+		var was_turn_order := (GameStateNode.tutorial_kind == "turn_order")
 		GameStateNode.is_tutorial_mode = false
+		GameStateNode.tutorial_kind = "basic"
 		var tv := _create_overlay()
 		var th := Label.new()
 		th.theme_type_variation = &"TitleLabel"
@@ -3811,7 +3965,7 @@ func _show_victory_overlay() -> void:
 		th.modulate = Color(1.0, 0.88, 0.42)
 		tv.add_child(th)
 		var ts := Label.new()
-		ts.text = "You defeated the Training Imp!\nYou're ready to ascend through four random layers of Hell."
+		ts.text = "You mastered Card Weight & Turn Order!\nShedding heavy cards lets you steal extra turns before lethal enemy strikes." if was_turn_order else "You defeated the Training Imp!\nYou're ready to ascend through four random layers of Hell."
 		ts.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ts.add_theme_font_size_override("font_size", 22)
 		tv.add_child(ts)
@@ -4010,18 +4164,52 @@ func _show_defeat_overlay() -> void:
 	row.add_theme_constant_override("separation", 20)
 	vbox.add_child(row)
 
-	var retry_btn := Button.new()
-	retry_btn.theme_type_variation = &"AccentButton"
-	retry_btn.text = "Run Overview"
-	retry_btn.custom_minimum_size = Vector2(220, 56)
-	retry_btn.pressed.connect(func(): EventBus.scene_change_requested.emit(Main.SCENES.RUN_OVERVIEW, {}))
-	row.add_child(retry_btn)
+	if GameStateNode.is_tutorial_mode:
+		var kind := GameStateNode.tutorial_kind
+		var saved_lvl := level
+		var retry_tut_btn := Button.new()
+		retry_tut_btn.theme_type_variation = &"AccentButton"
+		retry_tut_btn.text = "Retry Tutorial"
+		retry_tut_btn.custom_minimum_size = Vector2(220, 56)
+		retry_tut_btn.pressed.connect(func():
+			GameStateNode.is_tutorial_mode = true
+			GameStateNode.tutorial_kind = kind
+			EventBus.scene_change_requested.emit(Main.SCENES.GAME, {"level": saved_lvl})
+		)
+		row.add_child(retry_tut_btn)
+	else:
+		if not NetworkManager.is_multiplayer and level != null and level.is_boss and not GameStateNode.boss_retry_used and not GameStateNode.boss_start_snapshot.is_empty():
+			var saved_boss_lvl := level
+			var repeat_btn := Button.new()
+			repeat_btn.theme_type_variation = &"AccentButton"
+			repeat_btn.text = "Repeat Fight"
+			repeat_btn.tooltip_text = "One final try with your exact stats from the start of this boss fight."
+			repeat_btn.custom_minimum_size = Vector2(220, 56)
+			repeat_btn.pressed.connect(func():
+				GameStateNode.boss_retry_used = true
+				GameStateNode.restore_boss_start_snapshot()
+				EventBus.scene_change_requested.emit(Main.SCENES.GAME, {"level": saved_boss_lvl})
+			)
+			row.add_child(repeat_btn)
+
+		var retry_btn := Button.new()
+		retry_btn.theme_type_variation = &"SecondaryButton" if (not NetworkManager.is_multiplayer and level != null and level.is_boss and not GameStateNode.boss_retry_used) else &"AccentButton"
+		retry_btn.text = "Run Overview"
+		retry_btn.custom_minimum_size = Vector2(220, 56)
+		retry_btn.pressed.connect(func():
+			GameStateNode.clear_boss_retry()
+			EventBus.scene_change_requested.emit(Main.SCENES.RUN_OVERVIEW, {})
+		)
+		row.add_child(retry_btn)
 
 	var title_btn := Button.new()
 	title_btn.theme_type_variation = &"SecondaryButton"
 	title_btn.text = "Title Screen"
 	title_btn.custom_minimum_size = Vector2(200, 56)
-	title_btn.pressed.connect(func(): EventBus.scene_change_requested.emit(Main.SCENES.TITLE, {}))
+	title_btn.pressed.connect(func():
+		GameStateNode.clear_boss_retry()
+		EventBus.scene_change_requested.emit(Main.SCENES.TITLE, {})
+	)
 	row.add_child(title_btn)
 
 func _on_hex_hovered(cell: Vector2i) -> void:

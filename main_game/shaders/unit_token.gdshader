@@ -50,6 +50,7 @@ void fragment() {
 	}
 
 	// Death disintegration dissolve with glowing ember border
+	bool is_dissolve_edge = false;
 	if (dissolve_amount > 0.001) {
 		float n = value_noise(uv * 16.0) * 0.65 + value_noise(uv * 34.0) * 0.35;
 		// Bias slightly so feet-to-head or organic ash disintegration looks dynamic
@@ -61,9 +62,11 @@ void fragment() {
 			float edge_t = 1.0 - smoothstep(threshold - 0.10, threshold, n);
 			vec3 ember = mix(dissolve_edge_color.rgb * 1.45, vec3(1.0, 0.95, 0.72), edge_t);
 			COLOR = vec4(ember, tex.a);
-			return;
+			is_dissolve_edge = true;
 		}
 	}
+
+	if (!is_dissolve_edge) {
 
 	// Luminance for gentle warm chiaroscuro grading (keeps sprites bright & readable)
 	float lum = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
@@ -119,4 +122,5 @@ void fragment() {
 	graded = mix(graded, vec3(1.0, 0.96, 0.88), flash_amount);
 
 	COLOR = vec4(clamp(graded, 0.0, 1.0), tex.a);
+	}
 }
