@@ -40,7 +40,7 @@ func apply(ctx: EffectContext) -> bool:
 		if u.hp <= 0:
 			continue
 		if shield_amount > 0:
-			u.add_shield(shield_amount)
+			u.add_shield(shield_amount, u != caster)
 		if heal_amount > 0:
 			u.heal(heal_amount)
 		if strength_amount > 0:

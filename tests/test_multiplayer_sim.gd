@@ -1,5 +1,7 @@
 extends Node
 
+const DeckPileWidget := preload("res://main_game/gui_elements/deck_pile_widget.gd")
+
 # Automated headless multiplayer simulation & state verification suite.
 # Run with:
 #   Godot_v4.6.1-stable_win64_console.exe --headless --path . res://tests/test_multiplayer_sim.tscn
@@ -34,6 +36,10 @@ func _ready() -> void:
 	_test_enemy_ai_pathing_modes()
 	_test_wrath_low_hp_cards()
 	_test_boss_repeat_fight_snapshot()
+	_test_ally_shield_survives_turn_start()
+	_test_enemy_range_preview_preserves_move_highlights()
+	_test_deck_pile_widget_and_turn_order()
+	_test_thorns_decay_on_hp_damage()
 	print("=== Result: %d passed, %d failed ===" % [_passed, _failed])
 	get_tree().quit(0 if _failed == 0 else 1)
 
@@ -448,3 +454,53 @@ func _test_boss_repeat_fight_snapshot() -> void:
 	_assert(GameStateNode.boss_retry_used, "boss_retry_used remains true so only 1 repeat is allowed")
 	GameStateNode.clear_boss_retry()
 	_assert(not GameStateNode.boss_retry_used and GameStateNode.boss_start_snapshot.is_empty(), "clear_boss_retry resets retry state")
+
+func _test_ally_shield_survives_turn_start() -> void:
+	var u := Unit.new()
+	u.add_shield(4, false) # own shield
+	u.add_shield(7, true)  # ally-granted shield (e.g. Choir Acolyte)
+	_assert(u.shield == 11, "Unit has 4 own + 7 ally shield = 11")
+	u.reset_shield()
+	_assert(u.shield == 7, "On unit's own turn start, 7 ally-granted shield is preserved while 4 own shield expires")
+	u.reset_shield()
+	_assert(u.shield == 0, "Ally-granted shield expires on the following turn start")
+	u.free()
+
+func _test_enemy_range_preview_preserves_move_highlights() -> void:
+	var hf := HexField.new()
+	hf.generate_board(2)
+	hf.set_highlights([Vector2i(1, 0), Vector2i(0, 1)], [], [])
+	hf.set_enemy_range_preview([Vector2i(1, 0), Vector2i(2, 0)])
+	_assert(hf.highlighted_move.has(Vector2i(1, 0)), "Blue move highlights remain intact when previewing enemy range")
+	_assert(hf.enemy_range_preview.has(Vector2i(1, 0)) and hf.enemy_range_preview.has(Vector2i(2, 0)), "Enemy range preview marks threat hexes simultaneously")
+	hf.set_enemy_range_preview([])
+	_assert(hf.highlighted_move.has(Vector2i(1, 0)) and hf.enemy_range_preview.is_empty(), "Clearing enemy range preview keeps move highlights intact")
+	hf.free()
+
+func _test_deck_pile_widget_and_turn_order() -> void:
+	var dw := DeckPileWidget.new()
+	dw.kind = DeckPileWidget.PileKind.DRAW
+	dw.update_state(6, Color.RED, Color.GOLD, null, null, "Hand Wt: 5")
+	_assert(dw.count == 6 and "Draw Pile: 6 cards" in dw.tooltip_text, "Draw Pile widget tracks count and hover tooltip")
+	var disc := DeckPileWidget.new()
+	disc.kind = DeckPileWidget.PileKind.DISCARD
+	var c := CardLibrary.get_card_by_id(&"strike")
+	disc.update_state(2, Color.RED, Color.GOLD, null, c)
+	_assert(disc.count == 2 and disc.top_card == c and "Top: Strike" in disc.tooltip_text, "Discard Pile widget tracks top card and hover tooltip")
+	dw.free()
+	disc.free()
+
+func _test_thorns_decay_on_hp_damage() -> void:
+	var p := Player.new()
+	p.is_player = true
+	p.max_hp = 40
+	p.hp = 40
+	p.thorns = 6
+	p.add_shield(5)
+	p.take_damage(5) # fully blocked by Shield -> 0 HP damage -> Thorns stays 6
+	_assert(p.thorns == 6, "Shield-blocked hit does not reduce player Thorns (got %d)" % p.thorns)
+	p.take_damage(5) # 5 HP damage -> lose ceil(5/2) = 3 Thorns -> 3 left
+	_assert(p.thorns == 3, "Taking 5 HP damage reduces Thorns by ceil(5/2)=3 (got %d)" % p.thorns)
+	p.take_damage(10) # 10 HP damage -> lose 5 -> clamped at 0
+	_assert(p.thorns == 0, "Thorns clamps cleanly at 0 (got %d)" % p.thorns)
+	p.free()

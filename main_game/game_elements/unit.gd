@@ -12,6 +12,7 @@ enum AIPathing { NORMAL, MAD, CAREFUL }
 @export var max_hp: int = 20
 @export var hp: int = 20
 @export var shield: int = 0
+var _ally_shield_preserve: int = 0
 @export var burn: int = 0
 @export var strength: int = 0
 @export var elusive: int = 0
@@ -738,8 +739,13 @@ func take_damage(amount: int) -> void:
 		temp_hp -= absorbed_tmp
 		remaining -= absorbed_tmp
 	if remaining > 0:
+		var hp_before := hp
 		hp = max(0, hp - remaining)
 		took_hp_damage_since_turn = true
+		var hp_lost := maxi(0, hp_before - hp)
+		if is_player and thorns > 0 and hp_lost > 0:
+			var thorns_lost := int(ceil(float(hp_lost) / 2.0))
+			thorns = maxi(0, thorns - thorns_lost)
 	if is_player:
 		GameStateNode.record_stat("damage_taken", final_amount)
 	else:
@@ -781,10 +787,12 @@ func heal(amount: int) -> void:
 	_spawn_floating_text("+%d" % amount, Color(0.4, 0.95, 0.5))
 	queue_redraw()
 
-func add_shield(amount: int) -> void:
+func add_shield(amount: int, from_ally: bool = false) -> void:
 	if amount <= 0:
 		return
 	shield += amount
+	if from_ally:
+		_ally_shield_preserve += amount
 	_spawn_floating_text("+%d Shield" % amount, Color(0.45, 0.85, 1.0))
 	queue_redraw()
 
@@ -812,7 +820,8 @@ func tick_burn() -> void:
 		take_damage(dmg)
 
 func reset_shield() -> void:
-	shield = 0
+	shield = mini(shield, _ally_shield_preserve)
+	_ally_shield_preserve = 0
 	queue_redraw()
 
 func _spawn_floating_text(txt: String, col: Color) -> void:

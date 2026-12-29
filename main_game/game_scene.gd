@@ -1,5 +1,7 @@
 extends Node2D
 
+const DeckPileWidget := preload("res://main_game/gui_elements/deck_pile_widget.gd")
+
 const _RelicLib = preload("res://main_game/data/relic_library.gd")
 
 signal level_ended(won: bool, score: int)
@@ -77,6 +79,8 @@ var title_label: Label
 var stats_label: Label
 var energy_label: Label
 var pile_label: Label
+var draw_pile_widget: DeckPileWidget
+var discard_pile_widget: DeckPileWidget
 var hint_label: Label
 var end_turn_btn: Button
 var overlay_layer: CanvasLayer = null
@@ -90,6 +94,7 @@ var quick_turns: bool = false
 var quick_turns_check: CheckBox
 var _world_env: WorldEnvironment = null
 var _ambient_particles: CPUParticles2D = null
+var _arena_backdrop: TextureRect = null
 var _actor_spotlight: PointLight2D = null
 var _custom_tooltip_layer: CanvasLayer = null
 var _hand_base_y: float = 710.0
@@ -377,7 +382,7 @@ func _build_hud() -> void:
 
 	# Choice card mode toggle bar (below the board, clear of hexes when hand collapses)
 	choice_bar = HBoxContainer.new()
-	choice_bar.position = Vector2(720, 732)
+	choice_bar.position = Vector2(720, 686)
 	choice_bar.size = Vector2(540, 40)
 	choice_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	choice_bar.add_theme_constant_override("separation", 14)
@@ -410,7 +415,7 @@ func _build_hud() -> void:
 	hp_style.content_margin_top = 4
 	hp_style.content_margin_bottom = 4
 	hint_pill.add_theme_stylebox_override("panel", hp_style)
-	hint_pill.position = Vector2(560, 692)
+	hint_pill.position = Vector2(560, 646)
 	hint_pill.size = Vector2(860, 34)
 	hint_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(hint_pill)
@@ -424,21 +429,33 @@ func _build_hud() -> void:
 	hint_label.text = "Select a card below, then click a highlighted hex to play it."
 	hint_pill.add_child(hint_label)
 
-	# Bottom-left energy & pile readout
+	# Bottom-left energy & MTG-style Draw/Discard piles
 	var left_hud := VBoxContainer.new()
-	left_hud.position = Vector2(26, 740)
-	left_hud.add_theme_constant_override("separation", 10)
+	left_hud.position = Vector2(26, 700)
+	left_hud.add_theme_constant_override("separation", 6)
 	hud_layer.add_child(left_hud)
 
 	energy_label = Label.new()
 	energy_label.theme_type_variation = &"HeaderLabel"
-	energy_label.add_theme_font_size_override("font_size", 32)
+	energy_label.add_theme_font_size_override("font_size", 30)
 	energy_label.modulate = Color(1.0, 0.82, 0.30)
 	left_hud.add_child(energy_label)
 
+	var piles_row := HBoxContainer.new()
+	piles_row.add_theme_constant_override("separation", 10)
+	left_hud.add_child(piles_row)
+
+	draw_pile_widget = DeckPileWidget.new()
+	draw_pile_widget.kind = DeckPileWidget.PileKind.DRAW
+	piles_row.add_child(draw_pile_widget)
+
+	discard_pile_widget = DeckPileWidget.new()
+	discard_pile_widget.kind = DeckPileWidget.PileKind.DISCARD
+	piles_row.add_child(discard_pile_widget)
+
 	pile_label = Label.new()
-	pile_label.add_theme_font_size_override("font_size", 18)
-	pile_label.modulate = Color(0.85, 0.82, 0.78)
+	pile_label.add_theme_font_size_override("font_size", 15)
+	pile_label.modulate = Color(0.82, 0.78, 0.74)
 	left_hud.add_child(pile_label)
 
 	# Bottom-right End Turn button (clean 24px right margin)
@@ -546,6 +563,34 @@ func _setup_atmosphere() -> void:
 	if _ambient_particles != null and is_instance_valid(_ambient_particles):
 		_ambient_particles.queue_free()
 	var sin_t: int = level.sin_type if level != null else Card.Sin.WRATH
+	if _arena_backdrop == null or not is_instance_valid(_arena_backdrop):
+		var bg_node := get_node_or_null("background") as TextureRect
+		var bg_pool: Array[String] = []
+		for p in [
+			"res://assets/backgrounds/arena_cavern.jpg",
+			"res://assets/backgrounds/arena_river.jpg",
+			"res://assets/backgrounds/arena_cathedral.jpg",
+		]:
+			if ResourceLoader.exists(p):
+				bg_pool.append(p)
+		if bg_node != null and not bg_pool.is_empty():
+			var chosen_bg: String = bg_pool[randi() % bg_pool.size()]
+			var btex := load(chosen_bg) as Texture2D
+			if btex != null:
+				_arena_backdrop = bg_node
+				_arena_backdrop.texture = btex
+				_arena_backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				_arena_backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+				_arena_backdrop.size = Vector2(1980, 1080)
+				if ResourceLoader.exists("res://main_game/shaders/arena_backdrop.gdshader"):
+					var bsh := load("res://main_game/shaders/arena_backdrop.gdshader") as Shader
+					if bsh != null:
+						var bmat := ShaderMaterial.new()
+						bmat.shader = bsh
+						_arena_backdrop.material = bmat
+	if _arena_backdrop != null and _arena_backdrop.material is ShaderMaterial:
+		var st_col: Color = Card.SIN_COLORS.get(sin_t, Color(0.88, 0.25, 0.30))
+		(_arena_backdrop.material as ShaderMaterial).set_shader_parameter("sin_tint", st_col)
 	var amb := CPUParticles2D.new()
 	amb.z_index = -5
 	amb.position = Vector2(990, 520)
@@ -782,7 +827,7 @@ func _setup_combat() -> void:
 	discard_pile.clear()
 
 	# Initialize weight-based turn order (both player and enemies use deck/hand weight)
-	turn_number = 1
+	turn_number = 0
 	_last_crumble_turn = 0
 	combat_over = false
 	active_powers.clear()
@@ -849,7 +894,8 @@ func _setup_combat() -> void:
 		_refresh_hud()
 	else:
 		_placement_phase = false
-		_start_player_turn(false)
+		_refresh_hud()
+		call_deferred("_advance_turn_order")
 
 func _get_hand_weight() -> int:
 	var total := 0
@@ -2160,9 +2206,9 @@ const _TUT_STEPS: Array[Dictionary] = [
 ]
 
 const _TUT_TURN_ORDER_STEPS: Array[Dictionary] = [
-	{"title": "1/3 — Lethal Threat at 4 HP", "body": "You only have 4 HP! The Training Executioner (26 HP) will strike for 8 damage at Turn Order 8.\nYou cannot kill it in one turn (your best combo deals 19 damage, leaving it at 7 HP)."},
-	{"title": "2/3 — Shed Your Heavy Cards", "body": "At the end of your turn, you redraw to 5 cards. Your Turn Order increases by:\nBase Weight (4) + New Hand's Total Weight.\nPlay BOTH Weight-4 cards (Leaden Smash & Iron Cleave) + 1 Quick Jab (19 dmg).\nYou'll keep only 2 Weight-1 cards and draw Weight-0 Feather Slashes -> Hand Weight 2 -> Turn Order 6 (< 8)!"},
-	{"title": "3/3 — Steal a Second Turn!", "body": "Because 6 < 8, you act AGAIN before the Executioner and finish its remaining 7 HP!\n(Warning: If you keep even ONE Weight-4 card in hand, your Turn Order becomes 9+ and the Executioner kills you.)"},
+	{"title": "1/3 — Lethal Threat at 4 HP", "body": "You only have 4 HP, and the Training Executioner's next strike (8 dmg at Turn Order 8) will kill you.\nYou can't defeat it in a single turn—so you'll need to earn a second turn before it acts."},
+	{"title": "2/3 — Shed Heavy Cards First", "body": "At the end of your turn, you redraw to 5 cards, and your new hand's total Weight (+ Base Weight 4) is added to your Turn Order.\nUnplayed cards stay in your hand—so play your heaviest cards first to clear them out and draw lighter ones!"},
+	{"title": "3/3 — Beat Turn Order 8", "body": "Keep your redrawn hand light enough to stay under Turn Order 8, and you'll act again to finish the Executioner before it can swing."},
 ]
 
 func _apply_turn_order_tutorial_setup() -> void:
@@ -3142,7 +3188,18 @@ func _refresh_hud() -> void:
 	var wt_txt := "  •  Wt %d" % _get_hand_weight()
 	stats_label.text = "HP %s%s%s  •  Souls %d  •  Corruption %d" % [hp_txt, str_txt, wt_txt, GameStateNode.souls, GameStateNode.corruption]
 	energy_label.text = "⚡ %d / %d" % [energy, max_energy]
-	pile_label.text = "Draw: %d\nDiscard: %d\nDeck: %d\nHand Wt: %d" % [draw_pile.size(), discard_pile.size(), GameStateNode.deck.size(), _get_hand_weight()]
+	pile_label.text = "Deck: %d  •  Hand Wt: %d" % [GameStateNode.deck.size(), _get_hand_weight()]
+	if draw_pile_widget != null and discard_pile_widget != null:
+		var p_col := player.sin_color if is_instance_valid(player) else Color(0.84, 0.58, 0.96)
+		var v_col: Color = Card.SIN_COLORS.get(GameStateNode.venial_sin, Color(0.95, 0.78, 0.35)) if GameStateNode.venial_sin >= 0 else Color(0.74, 0.44, 0.96)
+		var char_tex: Texture2D = null
+		if is_instance_valid(player) and player._sprite_node != null and player._sprite_node.sprite_frames != null:
+			if player._sprite_node.sprite_frames.has_animation("idle"):
+				char_tex = player._sprite_node.sprite_frames.get_frame_texture("idle", 0)
+		var extra_draw := "Deck: %d  •  Hand Wt: %d" % [GameStateNode.deck.size(), _get_hand_weight()]
+		draw_pile_widget.update_state(draw_pile.size(), p_col, v_col, char_tex, null, extra_draw)
+		var top_disc: Card = discard_pile[discard_pile.size() - 1] if not discard_pile.is_empty() else null
+		discard_pile_widget.update_state(discard_pile.size(), p_col, v_col, char_tex, top_disc, "Deck: %d" % GameStateNode.deck.size())
 	_refresh_turn_order_bar()
 	_refresh_powers_bar()
 	_refresh_relics_bar()
@@ -3289,7 +3346,7 @@ func _refresh_player_status_bar() -> void:
 	if is_instance_valid(player) and player.temp_hp > 0:
 		player_status_bar.add_child(_make_status_pill("TMP %d" % player.temp_hp, Color(0.42, 0.92, 0.56), "Temp HP: Absorbed after Shield, before HP. Expires at end of combat."))
 	if is_instance_valid(player) and player.thorns > 0:
-		player_status_bar.add_child(_make_status_pill("THN %d" % player.thorns, Color(0.92, 0.58, 0.28), "Thorns: Deals this much damage back to attackers."))
+		player_status_bar.add_child(_make_status_pill("THN %d" % player.thorns, Color(0.92, 0.58, 0.28), "Thorns: Deals this much damage back to attackers. Each time you take HP damage, lose half that damage (rounded up) in Thorns."))
 	if is_instance_valid(player) and player.taunt > 0:
 		player_status_bar.add_child(_make_status_pill("TNT %d" % player.taunt, Color(1.0, 0.40, 0.40), "Taunt: Enemies prioritize targeting you. Decays by 1 each turn."))
 	if is_instance_valid(player) and player.vulnerable > 0:
@@ -3343,17 +3400,20 @@ func _set_hovered_enemy(enemy: Unit) -> void:
 	if is_instance_valid(_hovered_intent_enemy):
 		_hovered_intent_enemy.is_highlighted = true
 		_hovered_intent_enemy.queue_redraw()
-		# Show enemy attack range (red) only when no player card is currently selected
-		if selected_card == null and _pending_move_steps <= 0 and hex_field != null:
+		if hex_field != null:
+			var max_rng := _hovered_intent_enemy.attack_range
+			for ec in _hovered_intent_enemy.enemy_hand:
+				if ec != null:
+					max_rng = maxi(max_rng, ec.get_enemy_target_range(false))
 			var atk_cells: Array[Vector2i] = []
 			for c in hex_field.cells.keys():
 				var d := hex_field.hex_distance(_hovered_intent_enemy.board_pos, c)
-				if d > 0 and d <= _hovered_intent_enemy.attack_range:
+				if d > 0 and d <= max_rng:
 					atk_cells.append(c)
-			hex_field.set_highlights([], atk_cells, _hovered_intent_enemy.get_footprint_cells())
+			hex_field.set_enemy_range_preview(atk_cells)
 	else:
-		if selected_card == null and _pending_move_steps <= 0 and hex_field != null:
-			hex_field.clear_highlights()
+		if hex_field != null:
+			hex_field.set_enemy_range_preview([])
 	_update_intent_row_highlights()
 
 func _update_intent_row_highlights() -> void:
@@ -3822,6 +3882,7 @@ func _execute_enemy_card_action(enemy: Unit, card: Card, target_player: Player, 
 		return
 	var prev_hp := target_player.hp if is_instance_valid(target_player) else 0
 	var prev_shield := target_player.shield if is_instance_valid(target_player) else 0
+	var prev_thorns := target_player.thorns if is_instance_valid(target_player) else 0
 	if play_attack_fx and is_instance_valid(target_player):
 		_animate_unit_lunge(enemy, target_player.position)
 		if vfx != null:
@@ -3839,7 +3900,7 @@ func _execute_enemy_card_action(enemy: Unit, card: Card, target_player: Player, 
 			if hex_field.get_tile_object(target_player.board_pos) == HexField.TileObject.MIRROR_SHARD:
 				enemy.take_damage(3)
 			var thorns_mult: int = active_powers.get(AddPowerEffect.PowerType.THORNS_ON_BLOCK, 0)
-			var total_thorns: int = target_player.thorns * (2 if GameStateNode.has_relic(&"bramble_crown") else 1)
+			var total_thorns: int = prev_thorns * (2 if GameStateNode.has_relic(&"bramble_crown") else 1)
 			if thorns_mult > 0 and shd_lost > 0:
 				total_thorns += shd_lost * thorns_mult
 			if total_thorns > 0 and is_instance_valid(enemy) and enemy.hp > 0:
@@ -4213,6 +4274,13 @@ func _show_defeat_overlay() -> void:
 	row.add_child(title_btn)
 
 func _on_hex_hovered(cell: Vector2i) -> void:
+	# Allow hovering enemies directly on the board (even while moving) to check their attack range
+	if hex_field != null:
+		var hov_u = hex_field.get_unit_at(cell)
+		if hov_u is Unit and is_instance_valid(hov_u) and not (hov_u as Unit).is_player and (hov_u as Unit).hp > 0:
+			_set_hovered_enemy(hov_u as Unit)
+		elif _hovered_intent_enemy != null:
+			_set_hovered_enemy(null)
 	# Live AoE area preview + Damage/KILL preview when hovering a valid target hex
 	_clear_damage_preview()
 	if selected_card != null and is_instance_valid(player) and hex_field != null:
@@ -4291,7 +4359,7 @@ func _on_hex_hovered(cell: Vector2i) -> void:
 			board_inspector_vbox.add_child(vl)
 		if u.thorns > 0:
 			var thl := Label.new()
-			thl.text = "Thorns (%d): Deals %d damage back to attackers." % [u.thorns, u.thorns]
+			thl.text = "Thorns (%d): Deals %d damage back to attackers. Taking HP damage reduces Thorns by half the damage (rounded up)." % [u.thorns, u.thorns]
 			thl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			thl.add_theme_font_size_override("font_size", 13)
 			thl.modulate = Color(0.92, 0.62, 0.34)

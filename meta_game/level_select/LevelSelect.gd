@@ -19,7 +19,7 @@ var act_nodes: Array[Dictionary] = []
 
 func _ready():
 	deck_btn.pressed.connect(func(): EventBus.scene_change_requested.emit(Main.SCENES.DECK, {}))
-	title_btn.pressed.connect(func(): EventBus.scene_change_requested.emit(Main.SCENES.TITLE, {}))
+	title_btn.pressed.connect(func(): SaveManager.open_pause_menu(false))
 
 	if levels.is_empty():
 		levels = GameStateNode.levels

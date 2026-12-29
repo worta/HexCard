@@ -19,6 +19,7 @@ var highlighted_move: Dictionary = {}
 var highlighted_attack: Dictionary = {}
 var highlighted_self: Dictionary = {}
 var highlighted_aoe: Dictionary = {}
+var enemy_range_preview: Dictionary = {}
 var active_turn_cells: Dictionary = {} # Vector2i -> bool
 var _pings: Array[Dictionary] = [] # {cell, color, label, time_left}
 var hovered_cell: Vector2i = Vector2i(999, 999)
@@ -581,6 +582,12 @@ func clear_highlights() -> void:
 	highlighted_aoe.clear()
 	queue_redraw()
 
+func set_enemy_range_preview(cells_arr: Array[Vector2i]) -> void:
+	enemy_range_preview.clear()
+	for c in cells_arr:
+		enemy_range_preview[c] = true
+	queue_redraw()
+
 func set_aoe_preview(aoe_cells: Array[Vector2i]) -> void:
 	highlighted_aoe.clear()
 	for c in aoe_cells:
@@ -869,6 +876,13 @@ func _draw() -> void:
 			var a_inner := _hex_polygon(center, outer_r - 6.0)
 			a_inner.append(a_inner[0])
 			draw_polyline(a_inner, Color(1.0, 0.96, 0.65, 0.55 + apulse * 0.25), 1.8, true)
+
+		# Non-destructive hovered enemy range preview (works even during movement!)
+		if enemy_range_preview.has(cell):
+			draw_colored_polygon(_hex_polygon(center, outer_r - 3.5), Color(0.95, 0.22, 0.18, 0.22))
+			var er_closed := _hex_polygon(center, outer_r - 4.0)
+			er_closed.append(er_closed[0])
+			draw_polyline(er_closed, Color(1.0, 0.38, 0.28, 0.88), 2.4, true)
 
 		# Cracking hex telegraph (collapses into the void next turn!)
 		if cracking_cells.has(cell):

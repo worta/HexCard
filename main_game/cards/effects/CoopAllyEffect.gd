@@ -65,7 +65,7 @@ func apply(ctx: EffectContext) -> bool:
 			for p in list:
 				if ctx.board.hex_distance(caster.board_pos, p.board_pos) <= range_cells:
 					if heal_amount > 0: p.heal(heal_amount)
-					if shield_amount > 0: p.add_shield(shield_amount)
+					if shield_amount > 0: p.add_shield(shield_amount, p != caster)
 					if temp_hp_amount > 0: p.temp_hp += temp_hp_amount
 					if strength_amount > 0: p.strength += strength_amount
 					if elusive_amount > 0: p.elusive += elusive_amount
@@ -92,7 +92,7 @@ func apply(ctx: EffectContext) -> bool:
 			var hit := 0
 			for p in others:
 				if ctx.board.hex_distance(caster.board_pos, p.board_pos) <= range_cells:
-					p.add_shield(share)
+					p.add_shield(share, p != caster)
 					hit += 1
 			return hit > 0
 
@@ -121,7 +121,7 @@ func apply(ctx: EffectContext) -> bool:
 			var b_pos := best.board_pos
 			caster.move_to_cell(b_pos)
 			best.move_to_cell(a_pos)
-			if shield_amount > 0: best.add_shield(shield_amount)
+			if shield_amount > 0: best.add_shield(shield_amount, best != caster)
 			if elusive_amount > 0:
 				caster.elusive += elusive_amount
 				best.elusive += elusive_amount
@@ -150,7 +150,7 @@ func apply(ctx: EffectContext) -> bool:
 				if best_c == far.board_pos:
 					break
 				far.move_to_cell(best_c)
-			if shield_amount > 0: far.add_shield(shield_amount)
+			if shield_amount > 0: far.add_shield(shield_amount, far != caster)
 			return true
 
 		Mode.DAMAGE_ADJ_TO_ALLIES:

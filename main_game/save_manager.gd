@@ -375,7 +375,15 @@ func open_pause_menu(settings_only: bool = false) -> void:
 		title_btn.theme_type_variation = &"SecondaryButton"
 		title_btn.text = "Back to Title"
 		title_btn.custom_minimum_size = Vector2(0, 42)
+		var title_armed := [false]
 		title_btn.pressed.connect(func():
+			if GameStateNode.run_active and not title_armed[0]:
+				title_armed[0] = true
+				title_btn.text = "Confirm: Back to Title?"
+				title_btn.modulate = Color(1.0, 0.78, 0.35)
+				status_lbl.modulate = Color(1.0, 0.78, 0.35)
+				status_lbl.text = "Unsaved progress will be lost. Click again to confirm."
+				return
 			toggle_pause_menu()
 			EventBus.scene_change_requested.emit(Main.SCENES.TITLE, {})
 		)

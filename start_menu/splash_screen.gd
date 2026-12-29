@@ -1,6 +1,7 @@
 extends Control
 
 func _ready():
+	_setup_dynamic_backdrop()
 	var start_btn: Button = %StartButton
 	var mp_btn: Button = %MultiplayerButton
 	var editor_btn: Button = %CardEditorButton
@@ -36,6 +37,67 @@ func _ready():
 	add_child(ver_lbl)
 
 	UpdateManager.check_on_startup()
+
+func _setup_dynamic_backdrop() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var bg := get_node_or_null("Background") as TextureRect
+	if bg != null:
+		if ResourceLoader.exists("res://assets/backgrounds/main_menu_wrath.jpg"):
+			var bg_tex := load("res://assets/backgrounds/main_menu_wrath.jpg") as Texture2D
+			if bg_tex != null:
+				bg.texture = bg_tex
+				bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		if ResourceLoader.exists("res://main_game/shaders/menu_wrath_bg.gdshader"):
+			var sh := load("res://main_game/shaders/menu_wrath_bg.gdshader") as Shader
+			if sh != null:
+				var mat := ShaderMaterial.new()
+				mat.shader = sh
+				bg.material = mat
+
+	# Rising molten ember sparks behind the menu UI
+	var embers := CPUParticles2D.new()
+	embers.position = Vector2(960, 1080)
+	embers.amount = 48
+	embers.lifetime = 5.5
+	embers.preprocess = 3.0
+	embers.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	embers.emission_rect_extents = Vector2(960, 40)
+	embers.direction = Vector2(0.08, -1.0)
+	embers.spread = 22.0
+	embers.gravity = Vector2(0, -14.0)
+	embers.initial_velocity_min = 45.0
+	embers.initial_velocity_max = 115.0
+	embers.scale_amount_min = 1.8
+	embers.scale_amount_max = 4.5
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.35, 0.75, 1.0])
+	grad.colors = PackedColorArray([Color(1.0, 0.90, 0.45, 0.85), Color(1.0, 0.42, 0.12, 0.75), Color(0.65, 0.12, 0.08, 0.35), Color(0.15, 0.05, 0.05, 0.0)])
+	embers.color_ramp = grad
+	embers.emitting = true
+	add_child(embers)
+	move_child(embers, 1)
+
+	# Slow drifting ash motes
+	var ash := CPUParticles2D.new()
+	ash.position = Vector2(960, 540)
+	ash.amount = 28
+	ash.lifetime = 8.0
+	ash.preprocess = 4.0
+	ash.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	ash.emission_rect_extents = Vector2(960, 540)
+	ash.direction = Vector2(1.0, -0.25)
+	ash.spread = 35.0
+	ash.gravity = Vector2(0, 4.0)
+	ash.initial_velocity_min = 10.0
+	ash.initial_velocity_max = 26.0
+	ash.scale_amount_min = 1.2
+	ash.scale_amount_max = 2.8
+	ash.color = Color(0.85, 0.68, 0.60, 0.22)
+	ash.emitting = true
+	add_child(ash)
+	move_child(ash, 2)
 
 func _on_start():
 	EventBus.scene_change_requested.emit(Main.SCENES.CHARACTER_SELECT, {})
