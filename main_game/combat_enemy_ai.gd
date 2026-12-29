@@ -2,25 +2,30 @@ extends RefCounted
 
 class_name CombatEnemyAI
 
-static func choose_target_player(enemy: Unit, from: Vector2i, hex_field: HexField, local_player: Player, coop_players: Dictionary) -> Player:
-	if not NetworkManager.is_multiplayer or coop_players.is_empty():
+static func choose_target_player(enemy: Unit, from: Vector2i, hex_field: HexField, local_player: Player, coop_players: Dictionary, max_reach: int = -1) -> Player:
+	if coop_players.is_empty():
 		return local_player if (is_instance_valid(local_player) and local_player.hp > 0) else null
 	var mode: int = enemy.ai_targeting if is_instance_valid(enemy) else Unit.AITargeting.NEAREST
-	var best_taunt: Player = null
-	var best_taunt_dist := 99999
-	var living: Array[Player] = []
+	var all_living: Array[Player] = []
+	var in_reach: Array[Player] = []
 	for p in coop_players.values():
 		if not is_instance_valid(p) or p.hp <= 0:
 			continue
-		living.append(p)
+		all_living.append(p)
+		if max_reach >= 0 and hex_field.hex_distance(from, p.board_pos) <= max_reach:
+			in_reach.append(p)
+	var living: Array[Player] = in_reach if not in_reach.is_empty() else all_living
+	if living.is_empty():
+		return null
+	var best_taunt: Player = null
+	var best_taunt_dist := 99999
+	for p in living:
 		var d := hex_field.hex_distance(from, p.board_pos)
 		if p.taunt > 0 and d < best_taunt_dist:
 			best_taunt_dist = d
 			best_taunt = p
 	if best_taunt != null:
 		return best_taunt
-	if living.is_empty():
-		return null
 	var best: Player = living[0]
 	for i in range(1, living.size()):
 		var cand: Player = living[i]

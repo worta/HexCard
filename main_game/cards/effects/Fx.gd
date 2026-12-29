@@ -401,6 +401,6 @@ static func if_cond(
 	e.check_range = check_range
 	e.then_effects = then_effects
 	e.else_effects = else_effects
-	e.target_type = TargetType.make_self()
+	e.target_type = null
 	e.ai_info = Effect.AIInfo.BUFF
 	return e

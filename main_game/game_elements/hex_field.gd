@@ -2,7 +2,7 @@ extends Node2D
 
 class_name HexField
 
-enum TileObject { NONE, EMBER_PIT, CRACKED_PILLAR, CURSED_MIRE, SOUL_URN, MIRROR_SHARD, BELL_OF_ASH, ABYSS_PIT, BOMB_KEG }
+enum TileObject { NONE, EMBER_PIT, CRACKED_PILLAR, CURSED_MIRE, SOUL_URN, MIRROR_SHARD, BELL_OF_ASH, ABYSS_PIT, BOMB_KEG, GOLD_BAG }
 
 signal cell_clicked(cell: Vector2i)
 signal cell_hovered(cell: Vector2i)
@@ -694,10 +694,13 @@ func pull_unit(unit: Node, toward_cell: Vector2i, distance: int) -> void:
 	if moved_any and is_instance_valid(unit) and unit.hp > 0:
 		_apply_gravity_anchor_slam(unit, hit_hazard)
 
+var active_gravity_anchor_override: int = -1 # -1 = local GameStateNode, 0 = false, 1 = true
+
 func _apply_gravity_anchor_slam(unit: Node, hit_hazard_or_wall: bool) -> void:
 	if unit == null or not is_instance_valid(unit) or unit.get("is_player") == true:
 		return
-	if not GameStateNode.has_relic(&"gravity_anchor"):
+	var has_anchor := (active_gravity_anchor_override == 1) if active_gravity_anchor_override >= 0 else GameStateNode.has_relic(&"gravity_anchor")
+	if not has_anchor:
 		return
 	var dmg := 8 if hit_hazard_or_wall else 4
 	if unit.has_method("_spawn_floating_text"):
@@ -776,6 +779,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if has_cell(cell):
 				cell_hovered.emit(cell)
 				EventBus.hex_hovered.emit(cell)
+			else:
+				cell_hovered.emit(Vector2i(999, 999))
 			queue_redraw()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var cell := _event_to_axial(event)
@@ -1059,6 +1064,21 @@ func _draw_tile_object(c: Vector2, obj: int, outer_r: float = 52.0) -> void:
 			draw_line(c + Vector2(-11, 6), c + Vector2(11, 6), Color(0.24, 0.20, 0.22), 2.0)
 			draw_line(c + Vector2(0, -11), c + Vector2(5, -17), Color(0.95, 0.82, 0.50), 2.0)
 			draw_circle(c + Vector2(6, -18), 3.2, Color(1.0, 0.58, 0.16))
+		TileObject.GOLD_BAG:
+			var gp := 0.5 + 0.5 * sin(_fx_time * 4.2)
+			draw_colored_polygon(_hex_polygon(c, outer_r - 7.0), Color(0.28, 0.20, 0.04, 0.42 + gp * 0.22))
+			draw_arc(c, outer_r * 0.68, 0, TAU, 24, Color(1.0, 0.86, 0.28, 0.62 + gp * 0.32), 2.6, true)
+			draw_circle(c + Vector2(0, 12), 16.0, Color(0.03, 0.02, 0.04, 0.65))
+			# Golden leather treasure sack
+			draw_circle(c + Vector2(0, 4), 14.0, Color(0.76, 0.52, 0.16, 0.98))
+			draw_arc(c + Vector2(0, 4), 14.0, 0, TAU, 18, Color(1.0, 0.86, 0.36, 0.95), 2.0, true)
+			var neck := PackedVector2Array([c + Vector2(-7, -14), c + Vector2(7, -14), c + Vector2(4, -7), c + Vector2(-4, -7)])
+			draw_colored_polygon(neck, Color(0.84, 0.60, 0.20, 0.98))
+			draw_line(c + Vector2(-6, -7), c + Vector2(6, -7), Color(0.92, 0.24, 0.20, 0.98), 2.8)
+			# Gleaming gold coins in front of the bag
+			draw_circle(c + Vector2(-10, 12), 4.5, Color(1.0, 0.86, 0.24, 0.98))
+			draw_circle(c + Vector2(10, 11), 4.5, Color(1.0, 0.86, 0.24, 0.98))
+			draw_circle(c + Vector2(4, 14), 4.0, Color(1.0, 0.94, 0.52, 0.98))
 
 func _hex_polygon(center: Vector2, radius: float) -> PackedVector2Array:
 	var pts := PackedVector2Array()

@@ -165,6 +165,8 @@ func _ready():
 		NetworkManager.coop_player_placed.connect(_on_coop_player_placed)
 		NetworkManager.coop_placement_done.connect(_on_coop_placement_done)
 		NetworkManager.coop_player_hp_synced.connect(_on_coop_player_hp_synced)
+		NetworkManager.coop_player_combat_stats_synced.connect(_on_coop_player_combat_stats_synced)
+		NetworkManager.coop_victory_synced.connect(_on_coop_victory_synced)
 		if not NetworkManager.is_host and NetworkManager.pending_full_state.size() > 0:
 			var snap := NetworkManager.pending_full_state
 			NetworkManager.pending_full_state = {}
@@ -203,6 +205,10 @@ func _exit_tree() -> void:
 		NetworkManager.coop_placement_done.disconnect(_on_coop_placement_done)
 	if NetworkManager.coop_player_hp_synced.is_connected(_on_coop_player_hp_synced):
 		NetworkManager.coop_player_hp_synced.disconnect(_on_coop_player_hp_synced)
+	if NetworkManager.coop_player_combat_stats_synced.is_connected(_on_coop_player_combat_stats_synced):
+		NetworkManager.coop_player_combat_stats_synced.disconnect(_on_coop_player_combat_stats_synced)
+	if NetworkManager.coop_victory_synced.is_connected(_on_coop_victory_synced):
+		NetworkManager.coop_victory_synced.disconnect(_on_coop_victory_synced)
 
 func _build_hud() -> void:
 	# Top bar (sleek 58px height so top hexes stay completely unobstructed)
@@ -241,7 +247,7 @@ func _build_hud() -> void:
 		sync_btn.text = "Sync State"
 		sync_btn.tooltip_text = "Force-push full authoritative combat state to all partners."
 		sync_btn.custom_minimum_size = Vector2(126, 42)
-		sync_btn.pressed.connect(_broadcast_full_state)
+		sync_btn.pressed.connect(func(): _broadcast_full_state(false))
 		hbox.add_child(sync_btn)
 
 	var deck_btn := Button.new()
@@ -816,7 +822,7 @@ func _setup_combat() -> void:
 			for cell_k in hex_field.tile_objects.keys():
 				hdata.append([cell_k, int(hex_field.tile_objects[cell_k])])
 			NetworkManager.sync_hazards(hdata)
-	elif not has_layout and not (GameStateNode.is_tutorial_mode and GameStateNode.tutorial_kind == "turn_order"):
+	elif not has_layout and not (GameStateNode.is_tutorial_mode and (GameStateNode.tutorial_kind == "turn_order" or GameStateNode.tutorial_kind == "mp_targeting")):
 		hex_field.generate_hazards(randi_range(3, 4) + extra_hazards, reserved)
 
 	# Build draw pile from deep duplicates so combat-only changes (e.g. weight) don't persist
@@ -890,6 +896,8 @@ func _setup_combat() -> void:
 		enemies[i].last_turn_seq = -50 + i
 	if GameStateNode.is_tutorial_mode and GameStateNode.tutorial_kind == "turn_order":
 		_apply_turn_order_tutorial_setup()
+	elif GameStateNode.is_tutorial_mode and GameStateNode.tutorial_kind == "mp_targeting":
+		_apply_mp_targeting_tutorial_setup()
 	if NetworkManager.is_multiplayer and coop_players.size() > 0:
 		_placement_phase = true
 		is_player_turn = false
@@ -997,6 +1005,8 @@ func _start_player_turn(redraw_hand: bool = true) -> void:
 	end_turn_btn.disabled = false
 	GameStateNode.record_stat("turns_taken", 1)
 	hint_label.text = "Turn %d (Hand Wt %d) — Select a card and click a highlighted hex." % [turn_number, _get_hand_weight()]
+	if NetworkManager.is_multiplayer and is_instance_valid(player):
+		NetworkManager.sync_local_player_combat_stats(_collect_local_combat_stats())
 	_refresh_hud()
 	EventBus.turn_changed.emit(true, turn_number)
 
@@ -1199,12 +1209,14 @@ func _apply_combat_start_relics_and_virtues() -> void:
 		if hand != null:
 			hand.bonus_range = player.bonus_range
 
-	# Enemy-facing Relics & Virtues
+	# Enemy-facing Relics & Virtues (Host-authoritative in co-op so enemy stats never diverge on Turn 0)
+	if GameStateNode.has_virtue(&"virtue_zeal") and is_instance_valid(player):
+		player.add_burn(3)
+	if NetworkManager.is_multiplayer and not NetworkManager.is_host:
+		return
 	var highest_hp_enemy: Unit = null
 	var closest_enemy: Unit = null
 	var closest_d := 99999
-	if GameStateNode.has_virtue(&"virtue_zeal") and is_instance_valid(player):
-		player.add_burn(3)
 	for e in enemies:
 		if not is_instance_valid(e) or e.hp <= 0:
 			continue
@@ -1385,10 +1397,13 @@ func _on_card_clicked(card_ui: CardUI, card: Card) -> void:
 		_clear_selection()
 		return
 
-	# Always clear any leftover pending step-move when switching to a new card
-	_pending_move_steps = 0
-	_pending_move_card = null
-	_pending_move_use_alt = false
+	# Do not accidentally end ongoing movement if the player clicks a card
+	if _pending_move_steps > 0:
+		hint_label.text = "Move (%d step%s left): Click a blue hex to step, or click your hero to finish moving." % [
+			_pending_move_steps,
+			"" if _pending_move_steps == 1 else "s",
+		]
+		return
 
 	selected_card_ui = card_ui
 	selected_card = card
@@ -1439,7 +1454,9 @@ func _show_step_move_highlights() -> void:
 	var self_cells: Array[Vector2i] = [player.board_pos]
 	valid_target_cells[player.board_pos] = true
 	hex_field.set_highlights(adj, [], self_cells)
-	hint_label.text = "Move (%d step%s left): Click an adjacent blue hex, or your hero to stop." % [
+	if not _hand_manual_open:
+		_set_hand_collapsed(true)
+	hint_label.text = "Move (%d step%s left): Click an adjacent blue hex, or click your hero to finish moving." % [
 		_pending_move_steps,
 		"" if _pending_move_steps == 1 else "s",
 	]
@@ -1530,10 +1547,18 @@ func _on_hex_clicked(cell: Vector2i) -> void:
 	if not is_player_turn:
 		return
 	# Handle ongoing step-by-step movement (1 tile at a time)
+	# Only finish movement early when explicitly clicking the player's own hex (or exhausting all steps)
 	if _pending_move_steps > 0:
-		if cell == player.board_pos or not valid_target_cells.has(cell):
+		if cell == player.board_pos:
 			_finish_pending_move()
 			hint_label.text = "Movement finished."
+			return
+		if not valid_target_cells.has(cell):
+			_on_hex_hovered(cell)
+			hint_label.text = "Move (%d step%s left): Click a blue hex to step, or click your hero to finish moving." % [
+				_pending_move_steps,
+				"" if _pending_move_steps == 1 else "s",
+			]
 			return
 		if NetworkManager.is_multiplayer:
 			if active_actor_peer != multiplayer.get_unique_id():
@@ -1565,30 +1590,92 @@ func _on_hex_clicked(cell: Vector2i) -> void:
 		var eff_id := card.get_effective_id()
 		if eff_id == ApostateForge.CARD_ID and GameStateNode.apostate_crafted:
 			NetworkManager.sync_apostate_card(GameStateNode.apostate_card_name, GameStateNode.apostate_card_specs)
-		NetworkManager.request_play_card(eff_id, cell, use_alt)
+		NetworkManager.request_play_card(eff_id, cell, use_alt, _build_local_actor_ctx())
 		return
 
-	_execute_card_for_actor(player, card, cell, use_alt, true)
+	_execute_card_for_actor(player, card, cell, use_alt, true, _build_local_actor_ctx())
 
-func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt: bool, is_local_actor: bool) -> void:
+func _build_local_actor_ctx() -> Dictionary:
+	var deck_counts: Dictionary = {}
+	for s in Card.SIN_NAMES.keys():
+		deck_counts[int(s)] = GameStateNode.count_sin_in_deck(int(s))
+	var has_burden := false
+	for hc in current_hand:
+		if hc != null and hc.get_effective_id() == &"burden":
+			has_burden = true
+			break
+	var rel_list: Array = []
+	for r in GameStateNode.relics:
+		rel_list.append(String(r))
+	return {
+		"souls": GameStateNode.souls,
+		"dominant_sin": GameStateNode.get_dominant_sin_name(),
+		"deck_sin_counts": deck_counts,
+		"hand_weight": _get_hand_weight(),
+		"burden_in_hand": has_burden,
+		"sins_played": sins_played_this_turn,
+		"unique_sins": unique_sins_this_turn.size(),
+		"last_card_cost": _last_card_cost,
+		"last_card_sins": _last_card_sins.duplicate(),
+		"pact_bonus": _pact_next_atk_bonus,
+		"relics": rel_list,
+		"burn_on_hit": int(active_powers.get(AddPowerEffect.PowerType.BURN_ON_HIT, 0)),
+		"double_next_card": double_next_card,
+	}
+
+func _collect_local_combat_stats() -> Dictionary:
+	if not is_instance_valid(player):
+		return {}
+	return {
+		"hp": player.hp,
+		"max_hp": player.max_hp,
+		"shield": player.shield,
+		"temp_hp": player.temp_hp,
+		"strength": player.strength,
+		"burn": player.burn,
+		"thorns": player.thorns,
+		"taunt": player.taunt,
+		"vulnerable": player.vulnerable,
+		"elusive": player.elusive,
+		"bonus_range": player.bonus_range,
+		"base_turn_weight": player.base_turn_weight,
+		"hexes_moved_this_turn": player.hexes_moved_this_turn,
+	}
+
+func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt: bool, is_local_actor: bool, actor_ctx: Dictionary = {}) -> void:
 	if actor == null or not is_instance_valid(actor) or card == null:
 		return
 	var kind_pre := card.get_highlight_kind_for_mode(use_alt)
-	if is_local_actor and GameStateNode.has_relic(&"gravity_anchor") and kind_pre == &"move":
-		hint_label.text = "Gravity Anchor prevents Movement actions!"
+	var eff_relics: Array = actor_ctx.get("relics", []) if actor_ctx.has("relics") else []
+	var has_gravity := ("gravity_anchor" in eff_relics) if actor_ctx.has("relics") else (is_local_actor and GameStateNode.has_relic(&"gravity_anchor"))
+	var has_pact := ("pact_third_sin" in eff_relics) if actor_ctx.has("relics") else (is_local_actor and GameStateNode.has_relic(&"pact_third_sin"))
+	if has_gravity and kind_pre == &"move":
+		if is_local_actor:
+			hint_label.text = "Gravity Anchor prevents Movement actions!"
 		return
-	if is_local_actor and GameStateNode.has_relic(&"pact_third_sin") and _last_card_cost >= 0 and not card.sins.is_empty() and card.sins != _last_card_sins:
+	var prev_cost: int = int(actor_ctx.get("last_card_cost", _last_card_cost if is_local_actor else -1))
+	var prev_sins: Array = actor_ctx.get("last_card_sins", _last_card_sins if is_local_actor else [])
+	var cur_pact_bonus: int = int(actor_ctx.get("pact_bonus", _pact_next_atk_bonus if is_local_actor else 0))
+	if has_pact and prev_cost >= 0 and not card.sins.is_empty() and card.sins != prev_sins:
 		actor.add_shield(2)
-		_pact_next_atk_bonus += 2
+		cur_pact_bonus += 2
+		if is_local_actor:
+			_pact_next_atk_bonus += 2
 		actor._spawn_floating_text("+2 SHD / +2 ATK", Color(0.88, 0.46, 0.98))
 	var applied_pact := 0
-	if is_local_actor and _pact_next_atk_bonus > 0 and kind_pre == &"attack":
-		applied_pact = _pact_next_atk_bonus
+	if cur_pact_bonus > 0 and kind_pre == &"attack":
+		applied_pact = cur_pact_bonus
 		actor.strength += applied_pact
-	var ok := effect_handler.execute_card(card, actor, cell, hex_field, self, sins_played_this_turn, use_alt, unique_sins_this_turn.size())
+	var eff_sins_played: int = int(actor_ctx.get("sins_played", sins_played_this_turn if is_local_actor else 0))
+	var eff_unique_sins: int = int(actor_ctx.get("unique_sins", unique_sins_this_turn.size() if is_local_actor else 0))
+	if hex_field != null:
+		hex_field.active_gravity_anchor_override = 1 if has_gravity else 0
+	var ok := effect_handler.execute_card(card, actor, cell, hex_field, self, eff_sins_played, use_alt, eff_unique_sins, actor_ctx)
+	if hex_field != null:
+		hex_field.active_gravity_anchor_override = -1
 	if applied_pact > 0:
 		actor.strength -= applied_pact
-		if ok:
+		if ok and is_local_actor:
 			_pact_next_atk_bonus = 0
 	if not ok:
 		return
@@ -1598,18 +1685,30 @@ func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt:
 			is_mod_card = true
 			break
 	var paid_cost := card.cost
-	if not is_mod_card and next_card_discount > 0:
+	if is_local_actor and not is_mod_card and next_card_discount > 0:
 		paid_cost = maxi(0, card.cost - next_card_discount)
 		next_card_discount = 0
-	if not is_mod_card and double_next_card:
-		double_next_card = false
+	var should_echo := bool(actor_ctx.get("double_next_card", double_next_card if is_local_actor else false))
+	if not is_mod_card and should_echo:
+		if is_local_actor:
+			double_next_card = false
 		actor._spawn_floating_text("ECHO CAST!", Color(0.84, 0.56, 1.0))
-		effect_handler.execute_card(card, actor, cell, hex_field, self, sins_played_this_turn, use_alt, unique_sins_this_turn.size())
+		if hex_field != null:
+			hex_field.active_gravity_anchor_override = 1 if has_gravity else 0
+		effect_handler.execute_card(card, actor, cell, hex_field, self, eff_sins_played, use_alt, eff_unique_sins, actor_ctx)
+		if hex_field != null:
+			hex_field.active_gravity_anchor_override = -1
 
 	# Trigger hazard / interactable if player moved onto a tile object
 	if card.get_highlight_kind_for_mode(use_alt) == &"move":
 		actor.hexes_moved_this_turn += 1
 		hex_field._apply_hazard_on_entry(actor, cell)
+		if is_local_actor and hex_field.get_tile_object(cell) == HexField.TileObject.GOLD_BAG and not combat_over:
+			hex_field.tile_objects.erase(cell)
+			hex_field.queue_redraw()
+			_finish_pending_move()
+			_trigger_victory_sequence()
+			return
 		if hex_field.get_tile_object(cell) == HexField.TileObject.CURSED_MIRE:
 			card.weight += 2
 			if is_local_actor:
@@ -1650,8 +1749,8 @@ func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt:
 		_trigger_screen_shake(3.5)
 
 	# Power: BURN_ON_HIT
-	var burn_on_hit: int = active_powers.get(AddPowerEffect.PowerType.BURN_ON_HIT, 0)
-	if is_local_actor and burn_on_hit > 0 and card.get_highlight_kind_for_mode(use_alt) == &"attack":
+	var burn_on_hit: int = int(actor_ctx.get("burn_on_hit", active_powers.get(AddPowerEffect.PowerType.BURN_ON_HIT, 0) if is_local_actor else 0))
+	if burn_on_hit > 0 and card.get_highlight_kind_for_mode(use_alt) == &"attack":
 		var hit_u := hex_field.get_unit_at(cell) as Unit
 		if is_instance_valid(hit_u) and not hit_u.is_player and hit_u.hp > 0:
 			hit_u.add_burn(burn_on_hit)
@@ -1706,6 +1805,8 @@ func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt:
 				_show_step_move_highlights()
 	_refresh_hud()
 	EventBus.card_played.emit(card, cell)
+	if NetworkManager.is_multiplayer and NetworkManager.is_host and not combat_over:
+		call_deferred("_broadcast_full_state", true)
 
 func _apply_single_move_step(actor: Player, cell: Vector2i, is_local_actor: bool) -> void:
 	if actor == null or not is_instance_valid(actor) or actor.hp <= 0:
@@ -1717,6 +1818,14 @@ func _apply_single_move_step(actor: Player, cell: Vector2i, is_local_actor: bool
 	actor.move_to_cell(cell)
 	actor.hexes_moved_this_turn += 1
 	hex_field._apply_hazard_on_entry(actor, cell)
+	if is_local_actor and hex_field.get_tile_object(cell) == HexField.TileObject.GOLD_BAG and not combat_over:
+		hex_field.tile_objects.erase(cell)
+		hex_field.queue_redraw()
+		_finish_pending_move()
+		if sfx != null:
+			sfx.play("coin")
+		_trigger_victory_sequence()
+		return
 	if is_local_actor and hex_field.get_tile_object(cell) == HexField.TileObject.CURSED_MIRE and _pending_move_card != null:
 		_pending_move_card.weight += 2
 		hint_label.text = "Cursed Mire! +2 Weight added."
@@ -1737,6 +1846,8 @@ func _on_remote_move_step(actor_peer: int, target_cell: Vector2i) -> void:
 	if actor == null:
 		return
 	_apply_single_move_step(actor, target_cell, actor_peer == multiplayer.get_unique_id())
+	if NetworkManager.is_multiplayer and NetworkManager.is_host and not combat_over:
+		call_deferred("_broadcast_full_state", true)
 
 func _on_coop_hazards_synced(hazards_data: Array) -> void:
 	hex_field.tile_objects.clear()
@@ -1770,7 +1881,7 @@ func _on_coop_crumble_synced(collapsed_cells: Array, next_cracking: Vector2i) ->
 	if not collapsed.is_empty():
 		_trigger_screen_shake(6.0)
 
-func _on_remote_card_play(actor_peer: int, card_id: StringName, target_cell: Vector2i, use_alt: bool) -> void:
+func _on_remote_card_play(actor_peer: int, card_id: StringName, target_cell: Vector2i, use_alt: bool, actor_ctx: Dictionary = {}) -> void:
 	if combat_over or actor_peer != active_actor_peer:
 		return
 	var actor: Player = coop_players.get(actor_peer, null)
@@ -1796,7 +1907,7 @@ func _on_remote_card_play(actor_peer: int, card_id: StringName, target_cell: Vec
 		card = CardLibrary.get_card_by_id(card_id)
 	if card == null:
 		return
-	_execute_card_for_actor(actor, card, target_cell, use_alt, is_local)
+	_execute_card_for_actor(actor, card, target_cell, use_alt, is_local, actor_ctx)
 
 func _on_remote_end_turn(actor_peer: int, new_turn_order_value: int = -1) -> void:
 	if combat_over or actor_peer != active_actor_peer:
@@ -1823,7 +1934,35 @@ func _send_initial_hand_weight() -> void:
 	if not NetworkManager.is_multiplayer or combat_over:
 		return
 	NetworkManager.sync_local_player_hp(GameStateNode.current_hp, GameStateNode.max_hp, GameStateNode.bonus_strength)
+	if is_instance_valid(player):
+		NetworkManager.sync_local_player_combat_stats(_collect_local_combat_stats())
 	NetworkManager.report_initial_hand_weight(_get_hand_weight())
+
+func _on_coop_player_combat_stats_synced(peer_id: int, stats: Dictionary) -> void:
+	var cp: Player = coop_players.get(peer_id, null)
+	if not is_instance_valid(cp):
+		return
+	if peer_id == multiplayer.get_unique_id():
+		return
+	cp.max_hp = maxi(1, int(stats.get("max_hp", cp.max_hp)))
+	cp.hp = clampi(int(stats.get("hp", cp.hp)), 0, cp.max_hp)
+	cp.shield = int(stats.get("shield", cp.shield))
+	cp.temp_hp = int(stats.get("temp_hp", cp.temp_hp))
+	cp.strength = int(stats.get("strength", cp.strength))
+	cp.burn = int(stats.get("burn", cp.burn))
+	cp.thorns = int(stats.get("thorns", cp.thorns))
+	cp.taunt = int(stats.get("taunt", cp.taunt))
+	cp.vulnerable = int(stats.get("vulnerable", cp.vulnerable))
+	cp.elusive = int(stats.get("elusive", cp.elusive))
+	cp.bonus_range = int(stats.get("bonus_range", cp.bonus_range))
+	cp.base_turn_weight = int(stats.get("base_turn_weight", cp.base_turn_weight))
+	cp.hexes_moved_this_turn = int(stats.get("hexes_moved_this_turn", cp.hexes_moved_this_turn))
+	cp.queue_redraw()
+	_refresh_hud()
+
+func _on_coop_victory_synced() -> void:
+	if not combat_over:
+		_trigger_victory_sequence()
 
 func _on_coop_player_hp_synced(peer_id: int, cur_hp: int, max_hp_val: int, bonus_str: int) -> void:
 	var cp: Player = coop_players.get(peer_id, null)
@@ -1891,6 +2030,7 @@ func _on_coop_placement_done() -> void:
 	if NetworkManager.is_host:
 		if _initial_weights_applied.size() >= coop_players.size():
 			_waiting_for_initial_weights = false
+			_broadcast_full_state(true)
 			await _advance_turn_order()
 		else:
 			hint_label.text = "Calculating initial turn order from starting hands..."
@@ -1915,7 +2055,7 @@ func _on_coop_active_peer_synced(next_peer_id: int) -> void:
 		hint_label.text = "Waiting for %s's turn..." % NetworkManager.get_peer_display_name(active_actor_peer)
 		_refresh_hud()
 
-func _broadcast_full_state() -> void:
+func _broadcast_full_state(silent: bool = false) -> void:
 	if not NetworkManager.is_multiplayer or not NetworkManager.is_host:
 		return
 	var players_arr: Array = []
@@ -1931,6 +2071,7 @@ func _broadcast_full_state() -> void:
 			"strength": p.strength, "burn": p.burn,
 			"thorns": p.thorns, "taunt": p.taunt,
 			"vulnerable": p.vulnerable, "elusive": p.elusive,
+			"bonus_range": p.bonus_range,
 			"turn_order_value": p.turn_order_value,
 			"last_turn_seq": p.last_turn_seq,
 		})
@@ -1943,6 +2084,9 @@ func _broadcast_full_state() -> void:
 		for c in e.enemy_hand:
 			if c != null:
 				h_ids.append(c.get_effective_id())
+		var fp_arr: Array = []
+		for fo in e.footprint_offsets:
+			fp_arr.append(fo)
 		enemies_arr.append({
 			"name": e.unit_name,
 			"pos": e.board_pos,
@@ -1950,7 +2094,12 @@ func _broadcast_full_state() -> void:
 			"shield": e.shield, "temp_hp": e.temp_hp,
 			"strength": e.strength, "burn": e.burn,
 			"thorns": e.thorns, "vulnerable": e.vulnerable,
-			"elusive": e.elusive, "turn_order_value": e.turn_order_value,
+			"elusive": e.elusive, "bonus_range": e.bonus_range,
+			"attack_damage": e.attack_damage, "attack_range": e.attack_range,
+			"enemy_tier": e.enemy_tier, "ai_targeting": e.ai_targeting,
+			"ai_pathing": e.ai_pathing, "base_turn_weight": e.base_turn_weight,
+			"sin_color": e.sin_color, "footprint": fp_arr,
+			"turn_order_value": e.turn_order_value,
 			"last_turn_seq": e.last_turn_seq,
 			"hand_ids": h_ids,
 		})
@@ -1960,15 +2109,23 @@ func _broadcast_full_state() -> void:
 	var t_arr: Array = []
 	for cell_k in hex_field.telegraphed_cells.keys():
 		t_arr.append([cell_k, int(hex_field.telegraphed_cells[cell_k])])
+	var cells_arr: Array = []
+	for cell_k in hex_field.cells.keys():
+		cells_arr.append(cell_k)
+	var crack_arr: Array = []
+	for cell_k in hex_field.cracking_cells.keys():
+		crack_arr.append(cell_k)
 
 	NetworkManager.sync_full_state({
 		"scene": "game",
+		"silent": silent,
 		"act": GameStateNode.current_act,
 		"node_id": GameStateNode.active_node_name,
 		"node_type": "combat",
 		"is_elite": NetworkManager.active_node_is_elite,
 		"is_finale": (level != null and level.is_boss),
 		"node_seed": NetworkManager.active_coop_seed,
+		"placement_phase": _placement_phase,
 		"active_actor_peer": active_actor_peer,
 		"turn_number": turn_number,
 		"turn_seq_counter": _turn_seq_counter,
@@ -1977,16 +2134,40 @@ func _broadcast_full_state() -> void:
 		"enemies": enemies_arr,
 		"hazards": h_arr,
 		"telegraphs": t_arr,
+		"cells": cells_arr,
+		"cracking": crack_arr,
 	})
-	hint_label.text = "Full state pushed to all partners."
+	if not silent:
+		hint_label.text = "Full state pushed to all partners."
 
 func _on_coop_full_state_synced(snapshot: Dictionary) -> void:
 	if NetworkManager.is_host:
 		return
+	var is_silent := bool(snapshot.get("silent", false))
+	var was_placement := _placement_phase
+	var synced_placement := bool(snapshot.get("placement_phase", false))
+	_placement_phase = synced_placement
+	_waiting_for_initial_weights = false
+
+	# Reconcile crumbled/missing cells if provided
+	var synced_cells: Array = snapshot.get("cells", [])
+	if not synced_cells.is_empty():
+		var keep_map: Dictionary = {}
+		for sc in synced_cells:
+			keep_map[sc] = true
+		for existing_c in hex_field.cells.keys().duplicate():
+			if not keep_map.has(existing_c):
+				hex_field.cells.erase(existing_c)
+	hex_field.cracking_cells.clear()
+	for cc in snapshot.get("cracking", []):
+		hex_field.cracking_cells[cc] = true
+
 	hex_field.occupants.clear()
 	turn_number = int(snapshot.get("turn_number", turn_number))
 	_turn_seq_counter = int(snapshot.get("turn_seq_counter", _turn_seq_counter))
-	combat_over = bool(snapshot.get("combat_over", false))
+	var was_combat_over := combat_over
+	var synced_combat_over := bool(snapshot.get("combat_over", false))
+	combat_over = synced_combat_over
 	active_actor_peer = int(snapshot.get("active_actor_peer", active_actor_peer))
 
 	for pd in snapshot.get("players", []):
@@ -2004,6 +2185,7 @@ func _on_coop_full_state_synced(snapshot: Dictionary) -> void:
 			p.taunt = int(pd.get("taunt", p.taunt))
 			p.vulnerable = int(pd.get("vulnerable", p.vulnerable))
 			p.elusive = int(pd.get("elusive", p.elusive))
+			p.bonus_range = int(pd.get("bonus_range", p.bonus_range))
 			p.turn_order_value = int(pd.get("turn_order_value", p.turn_order_value))
 			p.last_turn_seq = int(pd.get("last_turn_seq", p.last_turn_seq))
 			if p._tween and p._tween.is_valid():
@@ -2020,11 +2202,22 @@ func _on_coop_full_state_synced(snapshot: Dictionary) -> void:
 			enemies.remove_at(i)
 			if is_instance_valid(e):
 				e.queue_free()
-	for i in range(mini(enemies.size(), synced_enemies.size())):
+	# Spawn any enemies that exist on Host (e.g. summoned or previously desync-killed on client)
+	if enemies.size() < synced_enemies.size():
+		var unit_scene: PackedScene = load("res://main_game/game_elements/Unit.tscn")
+		while enemies.size() < synced_enemies.size():
+			var new_e := unit_scene.instantiate() as Unit
+			new_e.is_player = false
+			new_e.board = hex_field
+			units_container.add_child(new_e)
+			new_e.died.connect(_on_unit_died)
+			enemies.append(new_e)
+	for i in range(synced_enemies.size()):
 		var ed: Dictionary = synced_enemies[i]
 		var e: Unit = enemies[i]
 		if is_instance_valid(e):
 			e.unit_name = str(ed.get("name", e.unit_name))
+			e.board = hex_field
 			e.board_pos = ed.get("pos", e.board_pos)
 			e.hp = int(ed.get("hp", e.hp))
 			e.max_hp = int(ed.get("max_hp", e.max_hp))
@@ -2035,6 +2228,20 @@ func _on_coop_full_state_synced(snapshot: Dictionary) -> void:
 			e.thorns = int(ed.get("thorns", e.thorns))
 			e.vulnerable = int(ed.get("vulnerable", e.vulnerable))
 			e.elusive = int(ed.get("elusive", e.elusive))
+			e.bonus_range = int(ed.get("bonus_range", e.bonus_range))
+			e.attack_damage = int(ed.get("attack_damage", e.attack_damage))
+			e.attack_range = int(ed.get("attack_range", e.attack_range))
+			e.enemy_tier = int(ed.get("enemy_tier", e.enemy_tier))
+			e.ai_targeting = int(ed.get("ai_targeting", e.ai_targeting))
+			e.ai_pathing = int(ed.get("ai_pathing", e.ai_pathing))
+			e.base_turn_weight = int(ed.get("base_turn_weight", e.base_turn_weight))
+			if ed.has("sin_color"):
+				e.sin_color = ed["sin_color"]
+			if ed.has("footprint") and ed["footprint"] is Array and ed["footprint"].size() > 0:
+				var fp_typed: Array[Vector2i] = []
+				for fo in ed["footprint"]:
+					fp_typed.append(fo)
+				e.footprint_offsets = fp_typed
 			e.turn_order_value = int(ed.get("turn_order_value", e.turn_order_value))
 			e.last_turn_seq = int(ed.get("last_turn_seq", e.last_turn_seq))
 			if e._tween and e._tween.is_valid():
@@ -2062,9 +2269,32 @@ func _on_coop_full_state_synced(snapshot: Dictionary) -> void:
 	hex_field.sync_hazard_fx()
 	hex_field.queue_redraw()
 
-	is_player_turn = (not combat_over and active_actor_peer == multiplayer.get_unique_id())
-	end_turn_btn.disabled = not is_player_turn
-	hint_label.text = "State synced from host!"
+	if _placement_phase:
+		is_player_turn = false
+		end_turn_btn.text = "Waiting..."
+		end_turn_btn.disabled = true
+		_refresh_placement_highlights()
+	else:
+		if was_placement:
+			hex_field.clear_highlights()
+		end_turn_btn.text = "End Turn"
+		is_player_turn = (not combat_over and active_actor_peer == multiplayer.get_unique_id())
+		end_turn_btn.disabled = not is_player_turn
+		_set_active_turn_unit(coop_players.get(active_actor_peer, null))
+		if is_player_turn and (was_placement or (not is_silent and energy <= 0 and current_hand.size() > 0)):
+			energy = max_energy
+			hand.display_hand(current_hand, energy, false)
+	if not is_silent:
+		if is_player_turn:
+			hint_label.text = "State synced from host! Your turn."
+		elif not combat_over and not _placement_phase:
+			hint_label.text = "State synced — waiting for %s's turn..." % NetworkManager.get_peer_display_name(active_actor_peer)
+		else:
+			hint_label.text = "State synced from host!"
+	if synced_combat_over and synced_enemies.is_empty() and not was_combat_over:
+		combat_over = false
+		_trigger_victory_sequence()
+		return
 	_refresh_hud()
 
 func _open_map_peek_overlay() -> void:
@@ -2218,7 +2448,7 @@ const _TUT_STEPS: Array[Dictionary] = [
 	{"title": "2/6 — Turn Order & Card Weight", "body": "Look at the Turn Order bar at the top-center. Every card has a Weight.\nWhen you end your turn, your drawn hand's total Weight + your class's Base Turn Weight is added to your score.\nLighter hands act faster—even taking two turns in a row!"},
 	{"title": "3/6 — Enemy Intents", "body": "The left panel lists every enemy's upcoming hand (1–2 cards).\nHover or click an enemy card badge to preview its exact effects and range."},
 	{"title": "4/6 — Units, Statuses & Hazards", "body": "Hover any enemy, your hero, or a hazard hex to open the right-side Inspector.\nIt shows HP, Range, statuses (SHD, STR, BRN, VUL, THN, ELV), and exact tile effects."},
-	{"title": "5/6 — Step-by-Step Movement", "body": "Move cards highlight 1 adjacent blue hex at a time so you can step carefully around hazards.\nClick your hero, right-click, or press Esc to stop moving early.\nSome cards have a second option (e.g. Step 2)—press Tab to toggle!"},
+	{"title": "5/6 — Step-by-Step Movement", "body": "Move cards highlight 1 adjacent blue hex at a time so you can step carefully around hazards.\nHover or click enemies mid-move to inspect them without cancelling; click your hero to stop moving early.\nSome cards have a second option (e.g. Step 2)—press Tab to toggle!"},
 	{"title": "6/6 — Defeat the Training Imp!", "body": "Close this tip and defeat the Training Imp to complete the tutorial.\n(Tip: Move close and use Strike, or end your turn to watch turn order advance.)"},
 ]
 
@@ -2227,6 +2457,78 @@ const _TUT_TURN_ORDER_STEPS: Array[Dictionary] = [
 	{"title": "2/3 — Shed Heavy Cards First", "body": "At the end of your turn, you redraw to 5 cards, and your new hand's total Weight (+ Base Weight 4) is added to your Turn Order.\nUnplayed cards stay in your hand—so play your heaviest cards first to clear them out and draw lighter ones!"},
 	{"title": "3/3 — Beat Turn Order 8", "body": "Keep your redrawn hand light enough to stay under Turn Order 8, and you'll act again to finish the Executioner before it can swing."},
 ]
+
+const _TUT_MP_TARGETING_STEPS: Array[Dictionary] = [
+	{"title": "1/4 — Reach the Bag of Gold Unscathed", "body": "In co-op, every enemy follows a targeting rule (shown as a colored tag on the Enemy Intents panel—hover any tag for details).\nYou only have Movement cards and 25 HP; every enemy hit is lethal! Reach the golden Bag of Gold on the far right without being targeted."},
+	{"title": "2/4 — Know Your Allies", "body": "Three non-controllable allies stand on the field to absorb attacks if you position smartly:\n• Wounded Squire (10 HP) — Lowest HP\n• Iron Paladin (60 HP, 15 Shield) — Highest HP & Most Shield\n• Cursed Martyr (18 HP, 4 Vulnerable) — Most Debuffs"},
+	{"title": "3/4 — Read the 6 Targeting Modes", "body": "• NEAREST: hits closest hero.  • STALKER: hits farthest hero in range (step closer than an ally!).\n• HUNTER: hits lowest HP in range.  • RIVAL: hits highest HP in range.\n• ZEALOT: hits most debuffed in range.  • BREAKER: hits most shielded in range.\nIf an enemy's preferred target is out of range, it falls back to whoever IS in range!"},
+	{"title": "4/4 — Watch Turn Order & Range", "body": "Enemies act one after another between your turns. Hover an enemy's card in the left panel to preview its Range, then move to a safe hex before ending your turn!"},
+]
+
+func _apply_mp_targeting_tutorial_setup() -> void:
+	if hex_field == null or not is_instance_valid(player):
+		return
+	hex_field.unregister_unit(player)
+	player.board_pos = Vector2i(-3, 1)
+	hex_field.register_unit(player, Vector2i(-3, 1))
+	player.position = player.get_visual_position(hex_field, Vector2i(-3, 1))
+	player.max_hp = 25
+	player.hp = 25
+	player.shield = 0
+	player.vulnerable = 0
+	player.burn = 0
+	player.base_turn_weight = 1
+	player.turn_order_value = 0
+	player.last_turn_seq = -100
+	player.queue_redraw()
+	max_energy = 1
+
+	# Register player + 3 non-controllable showcase allies in coop_players so CombatEnemyAI runs real co-op targeting
+	coop_players.clear()
+	coop_players[1] = player
+	var ally_specs: Array[Dictionary] = [
+		{"id": 2, "name": "Wounded Squire", "char": "Mirror Thief", "pos": Vector2i(-1, 2), "hp": 10, "max_hp": 40, "shield": 0, "vuln": 0},
+		{"id": 3, "name": "Iron Paladin", "char": "Iron Sleeper", "pos": Vector2i(0, -1), "hp": 60, "max_hp": 60, "shield": 15, "vuln": 0},
+		{"id": 4, "name": "Cursed Martyr", "char": "Cinder Zealot", "pos": Vector2i(2, 1), "hp": 18, "max_hp": 40, "shield": 0, "vuln": 4},
+	]
+	var p_scene: PackedScene = load("res://main_game/game_elements/Player.tscn")
+	for spec in ally_specs:
+		var ally := p_scene.instantiate() as Player
+		ally.board = hex_field
+		ally.board_pos = spec["pos"]
+		ally.configure_for_class(spec["name"], spec["char"], false)
+		ally.max_hp = int(spec["max_hp"])
+		ally.hp = int(spec["hp"])
+		ally.shield = int(spec["shield"])
+		ally.vulnerable = int(spec["vuln"])
+		ally.turn_order_value = 9999
+		units_container.add_child(ally)
+		hex_field.register_unit(ally, ally.board_pos)
+		ally.position = ally.get_visual_position(hex_field, ally.board_pos)
+		ally.queue_redraw()
+		coop_players[int(spec["id"])] = ally
+
+	# Stagger the 6 enemies' Turn Orders so they alternate cleanly after the player's turns (0, 6, 12, 18, 24)
+	var enemy_tos: Array[int] = [3, 9, 15, 21, 22, 23]
+	for i in range(enemies.size()):
+		if is_instance_valid(enemies[i]):
+			enemies[i].turn_order_value = enemy_tos[i] if i < enemy_tos.size() else (25 + i)
+			enemies[i].last_turn_seq = -50 + i
+
+	# Place the golden goal tile on the far right
+	hex_field.tile_objects.clear()
+	hex_field.tile_objects[Vector2i(3, 0)] = HexField.TileObject.GOLD_BAG
+	hex_field.sync_hazard_fx()
+	hex_field.queue_redraw()
+
+	# Movement-only Weight-1 deck so player Turn Order reliably advances by +6 (1 base + 5 hand weight)
+	current_hand.clear()
+	discard_pile.clear()
+	draw_pile.clear()
+	for _i in range(5):
+		current_hand.append(CardLibrary.make_card("Nimble Stride", 1, [Card.Sin.LUST], [Fx.move(2)], "Move up to 2 hexes.", "Common", &"tut_nimble_stride", 1))
+	for _i in range(10):
+		draw_pile.append(CardLibrary.make_card("Nimble Stride", 1, [Card.Sin.LUST], [Fx.move(2)], "Move up to 2 hexes.", "Common", &"tut_nimble_stride", 1))
 
 func _apply_turn_order_tutorial_setup() -> void:
 	if is_instance_valid(player) and hex_field != null:
@@ -2301,7 +2603,7 @@ func _show_tutorial_coach() -> void:
 	skip_btn.text = "Close"
 	btn_row.add_child(skip_btn)
 
-	var tut_steps: Array[Dictionary] = _TUT_TURN_ORDER_STEPS if GameStateNode.tutorial_kind == "turn_order" else _TUT_STEPS
+	var tut_steps: Array[Dictionary] = _TUT_TURN_ORDER_STEPS if GameStateNode.tutorial_kind == "turn_order" else (_TUT_MP_TARGETING_STEPS if GameStateNode.tutorial_kind == "mp_targeting" else _TUT_STEPS)
 
 	var render := func():
 		var st: Dictionary = tut_steps[_tut_step]
@@ -2338,16 +2640,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		if _pinned_intent_card != null:
 			_unpin_intent_preview()
-		elif _pending_move_steps > 0:
-			_finish_pending_move()
-		else:
+		elif _pending_move_steps <= 0:
 			_clear_selection()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		if _pinned_intent_card != null:
 			_unpin_intent_preview()
 			get_viewport().set_input_as_handled()
-		elif _pending_move_steps > 0:
-			_finish_pending_move()
+		elif _pending_move_steps <= 0:
+			_clear_selection()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_TAB:
 		if selected_card != null and selected_card.has_alt_choice():
 			_set_selected_mode(not selected_use_alt)
@@ -2487,6 +2787,8 @@ func _on_end_turn_pressed() -> void:
 		return
 	if NetworkManager.is_multiplayer and active_actor_peer != multiplayer.get_unique_id():
 		return
+	if _pending_move_steps > 0:
+		_finish_pending_move()
 	if current_hand.size() > MAX_HAND_SIZE:
 		_open_hand_discard_picker(current_hand.size() - MAX_HAND_SIZE)
 		return
@@ -2506,8 +2808,8 @@ func _all_coop_players_dead() -> bool:
 			return false
 	return true
 
-func _choose_target_player(enemy: Unit, from: Vector2i) -> Player:
-	return CombatEnemyAI.choose_target_player(enemy, from, hex_field, player, coop_players)
+func _choose_target_player(enemy: Unit, from: Vector2i, max_reach: int = -1) -> Player:
+	return CombatEnemyAI.choose_target_player(enemy, from, hex_field, player, coop_players, max_reach)
 
 func _find_nearest_living_player(from: Vector2i) -> Player:
 	return _choose_target_player(null, from)
@@ -2620,7 +2922,7 @@ func _run_host_enemy_turn(enemy: Unit) -> void:
 		var card_dmg: int = int(c_info["damage"]) + enemy.strength
 		var card_rng: int = int(c_info["range"])
 
-		var target_player := _choose_target_player(enemy, sim_pos)
+		var target_player := _choose_target_player(enemy, sim_pos, card_rng if (card_has_atk and card_move == 0) else -1)
 		if target_player != null:
 			var target_pos := target_player.board_pos
 			var dist := hex_field.hex_distance(sim_pos, target_pos)
@@ -2642,6 +2944,13 @@ func _run_host_enemy_turn(enemy: Unit) -> void:
 						action["elusive_cell"] = slip_cell
 						target_pos = slip_cell
 						dist = hex_field.hex_distance(sim_pos, target_pos)
+
+			if card_has_atk and dist > card_rng:
+				var fallback_p := _choose_target_player(enemy, sim_pos, card_rng)
+				if fallback_p != null and hex_field.hex_distance(sim_pos, fallback_p.board_pos) <= card_rng:
+					target_player = fallback_p
+					target_pos = fallback_p.board_pos
+					dist = hex_field.hex_distance(sim_pos, target_pos)
 
 			# Broadcast card target so clients execute the exact same CardEffectHandler.execute_card()
 			if dist <= card_rng and is_instance_valid(target_player) and target_player.hp > 0:
@@ -2672,6 +2981,8 @@ func _run_host_enemy_turn(enemy: Unit) -> void:
 		if tree != null and is_inside_tree():
 			var wait_s := (1.45 if is_last else 1.35) if quick_turns else (4.20 if is_last else 4.50)
 			await tree.create_timer(wait_s).timeout
+	if not combat_over:
+		_broadcast_full_state(true)
 
 func _on_coop_enemy_turn_synced(enemy_index: int, action: Dictionary) -> void:
 	if combat_over or enemy_index < 0 or enemy_index >= enemies.size():
@@ -2871,7 +3182,7 @@ func _run_single_enemy_turn(enemy: Unit) -> void:
 		var card_dmg: int = int(c_info["damage"]) + enemy.strength
 		var card_rng: int = int(c_info["range"])
 
-		var target_player := _choose_target_player(enemy, enemy.board_pos)
+		var target_player := _choose_target_player(enemy, enemy.board_pos, card_rng if (card_has_atk and card_move == 0) else -1)
 		if target_player == null:
 			return
 		var dist := hex_field.hex_distance(enemy.board_pos, target_player.board_pos)
@@ -2894,9 +3205,29 @@ func _run_single_enemy_turn(enemy: Unit) -> void:
 			if dist == 1 and _try_trigger_elusive(enemy, target_player):
 				dist = hex_field.hex_distance(enemy.board_pos, target_player.board_pos)
 
+		if card_has_atk and dist > card_rng:
+			var fallback_p := _choose_target_player(enemy, enemy.board_pos, card_rng)
+			if fallback_p != null and hex_field.hex_distance(enemy.board_pos, fallback_p.board_pos) <= card_rng:
+				target_player = fallback_p
+				dist = hex_field.hex_distance(enemy.board_pos, target_player.board_pos)
+
 		# Execute the enemy's real card through the shared CardEffectHandler pipeline!
 		if sp_card != null and dist <= card_rng and is_instance_valid(target_player) and target_player.hp > 0:
+			var is_tut_ally := GameStateNode.is_tutorial_mode and GameStateNode.tutorial_kind == "mp_targeting" and target_player != player
+			var saved_ally_hp := target_player.hp
+			var saved_ally_shd := target_player.shield
+			var saved_ally_tmp := target_player.temp_hp
+			var saved_ally_vuln := target_player.vulnerable
+			if is_tut_ally:
+				target_player.temp_hp += 100
 			_execute_enemy_card_action(enemy, sp_card, target_player, target_player.board_pos, card_has_atk)
+			if is_tut_ally and is_instance_valid(target_player):
+				target_player.hp = saved_ally_hp
+				target_player.shield = saved_ally_shd
+				target_player.temp_hp = saved_ally_tmp
+				target_player.vulnerable = saved_ally_vuln
+				target_player._spawn_floating_text("ALLY TARGETED (SAFE!)", Color(0.45, 0.96, 0.62))
+				target_player.queue_redraw()
 			_refresh_hud()
 			tree = get_tree()
 			if tree == null or not is_inside_tree():
@@ -3061,6 +3392,8 @@ func _animate_unit_lunge(attacker: Unit, target_world_pos: Vector2) -> void:
 
 func _on_unit_died(unit: Unit) -> void:
 	if unit == player or (unit != null and unit.is_player):
+		if unit != player and GameStateNode.is_tutorial_mode and GameStateNode.tutorial_kind == "mp_targeting":
+			return
 		if unit == player:
 			GameStateNode.current_hp = 0
 		if not NetworkManager.is_multiplayer or _all_coop_players_dead():
@@ -3106,7 +3439,11 @@ func _on_unit_died(unit: Unit) -> void:
 			_extra_turn_queued = true
 			hint_label.text = "Relentless Pursuit! You will take another turn!"
 	if enemies.is_empty() and not combat_over:
-		_trigger_victory_sequence()
+		if NetworkManager.is_multiplayer:
+			if NetworkManager.is_host:
+				NetworkManager.sync_combat_victory()
+		else:
+			_trigger_victory_sequence()
 
 func _on_unit_fled(unit: Unit) -> void:
 	if not is_instance_valid(unit) or not enemies.has(unit):
@@ -3125,7 +3462,11 @@ func _on_unit_fled(unit: Unit) -> void:
 			hint_label.text = "%s fled combat!" % unit.unit_name
 	_refresh_hud()
 	if enemies.is_empty() and not combat_over:
-		_trigger_victory_sequence()
+		if NetworkManager.is_multiplayer:
+			if NetworkManager.is_host:
+				NetworkManager.sync_combat_victory()
+		else:
+			_trigger_victory_sequence()
 
 func _trigger_victory_sequence() -> void:
 	combat_over = true
@@ -4050,7 +4391,7 @@ func _show_victory_overlay() -> void:
 	end_turn_btn.disabled = true
 	GameStateNode.clear_boss_retry()
 	if GameStateNode.is_tutorial_mode:
-		var was_turn_order := (GameStateNode.tutorial_kind == "turn_order")
+		var prev_kind := GameStateNode.tutorial_kind
 		GameStateNode.is_tutorial_mode = false
 		GameStateNode.tutorial_kind = "basic"
 		var tv := _create_overlay()
@@ -4061,7 +4402,12 @@ func _show_victory_overlay() -> void:
 		th.modulate = Color(1.0, 0.88, 0.42)
 		tv.add_child(th)
 		var ts := Label.new()
-		ts.text = "You mastered Card Weight & Turn Order!\nShedding heavy cards lets you steal extra turns before lethal enemy strikes." if was_turn_order else "You defeated the Training Imp!\nYou're ready to ascend through four random layers of Hell."
+		if prev_kind == "turn_order":
+			ts.text = "You mastered Card Weight & Turn Order!\nShedding heavy cards lets you steal extra turns before lethal enemy strikes."
+		elif prev_kind == "mp_targeting":
+			ts.text = "You claimed the Bag of Gold unscathed!\nYou mastered all 6 co-op enemy targeting modes (Nearest, Stalker, Hunter, Rival, Zealot, Breaker)."
+		else:
+			ts.text = "You defeated the Training Imp!\nYou're ready to ascend through four random layers of Hell."
 		ts.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ts.add_theme_font_size_override("font_size", 22)
 		tv.add_child(ts)
@@ -4443,8 +4789,10 @@ func _on_hex_hovered(cell: Vector2i) -> void:
 			hex_field.set_aoe_preview([])
 	if board_inspector_panel == null or board_inspector_vbox == null:
 		return
+	if not hex_field.has_cell(cell):
+		board_inspector_panel.visible = false
+		return
 	var u := hex_field.get_unit_at(cell) as Unit
-	_set_hovered_enemy(u if (is_instance_valid(u) and not u.is_player) else null)
 	var obj := hex_field.get_tile_object(cell)
 	if u == null and obj == HexField.TileObject.NONE:
 		board_inspector_panel.visible = false
@@ -4473,6 +4821,27 @@ func _on_hex_hovered(cell: Vector2i) -> void:
 			wt_lbl.text = "Hand Weight: %d  •  Base Turn Wt: %d" % [u.get_enemy_hand_weight(), u.base_turn_weight]
 			wt_lbl.add_theme_font_size_override("font_size", 13)
 			board_inspector_vbox.add_child(wt_lbl)
+
+			var tgt_info: Dictionary = u.get_targeting_badge()
+			if not tgt_info.is_empty():
+				var tgt_lbl := Label.new()
+				tgt_lbl.text = str(tgt_info.get("tooltip", ""))
+				tgt_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				tgt_lbl.add_theme_font_size_override("font_size", 13)
+				tgt_lbl.modulate = (tgt_info.get("color", Color(0.95, 0.78, 0.42)) as Color).lightened(0.22)
+				board_inspector_vbox.add_child(tgt_lbl)
+			if u.enemy_hand.size() > 0:
+				var intent_parts: Array[String] = []
+				for ec in u.enemy_hand:
+					if ec != null:
+						intent_parts.append("%s: %s" % [ec.name, ec.get_display_description()])
+				if not intent_parts.is_empty():
+					var ic_lbl := Label.new()
+					ic_lbl.text = "Intent: " + " | ".join(intent_parts)
+					ic_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+					ic_lbl.add_theme_font_size_override("font_size", 13)
+					ic_lbl.modulate = Color(0.96, 0.88, 0.74)
+					board_inspector_vbox.add_child(ic_lbl)
 
 		if u.shield > 0:
 			var sl := Label.new()
@@ -4576,5 +4945,7 @@ func _get_hazard_info(obj: int) -> Dictionary:
 			return {"name": "Abyssal Pit", "desc": "Lethal Hazard: Any unit pushed or stepping here falls to instant death!"}
 		HexField.TileObject.BOMB_KEG:
 			return {"name": "Powder Keg", "desc": "Explosive: Entering or pushing a unit here detonates in radius 1 for 14 damage + 2 Burn!"}
+		HexField.TileObject.GOLD_BAG:
+			return {"name": "Bag of Gold", "desc": "Tutorial Goal: Step onto this hex without being hit to win the Co-op Targeting Tutorial!"}
 		_:
 			return {"name": "Empty Hex", "desc": ""}

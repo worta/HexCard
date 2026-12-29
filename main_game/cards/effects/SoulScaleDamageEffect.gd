@@ -38,12 +38,13 @@ func get_description() -> String:
 func apply(ctx: EffectContext) -> bool:
 	if not ctx.has_living_target():
 		return false
-	var current_souls := GameStateNode.souls
+	var current_souls := ctx.get_actor_souls()
 	if souls_cost > 0 and current_souls < souls_cost:
 		return false
 	if souls_cost > 0:
-		GameStateNode.souls -= souls_cost
-		current_souls = GameStateNode.souls
+		current_souls -= souls_cost
+		if ctx.is_local_caster():
+			GameStateNode.souls = maxi(0, GameStateNode.souls - souls_cost)
 	var total := base_damage
 	if bonus_per_souls_step > 0 and souls_step > 0:
 		total += int(current_souls / souls_step) * bonus_per_souls_step
@@ -51,7 +52,8 @@ func apply(ctx: EffectContext) -> bool:
 		total += ctx.caster.strength
 	ctx.target_unit.take_damage(total)
 	if bounty_souls > 0 and (not is_instance_valid(ctx.target_unit) or ctx.target_unit.hp <= 0):
-		GameStateNode.souls += bounty_souls
+		if ctx.is_local_caster():
+			GameStateNode.souls += bounty_souls
 		ctx.add_log("Bounty! +%d Souls" % bounty_souls)
 	ctx.add_log("Dealt %d damage" % total)
 	return true

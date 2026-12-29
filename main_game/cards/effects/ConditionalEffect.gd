@@ -27,16 +27,12 @@ func _condition_met(ctx: EffectContext) -> bool:
 	match condition:
 		Condition.DOMINANT_SIN:
 			var want: String = Card.SIN_NAMES.get(cond_sin, "")
-			return want != "" and GameStateNode.get_dominant_sin_name() == want
+			return want != "" and ctx.get_actor_dominant_sin() == want
 		Condition.LAST_CARD_COST_AT_LEAST:
-			if ctx.game_scene == null:
-				return false
-			return int(ctx.game_scene.get("_last_card_cost")) >= cond_value
+			return ctx.get_actor_last_card_cost() >= cond_value
 		Condition.LAST_CARD_WAS_SIN:
-			if ctx.game_scene == null:
-				return false
-			var prev_sins = ctx.game_scene.get("_last_card_sins")
-			return prev_sins is Array and (cond_sin in prev_sins)
+			var prev_sins := ctx.get_actor_last_card_sins()
+			return cond_sin in prev_sins
 		Condition.MIN_ENEMIES_IN_RANGE:
 			if ctx.caster == null or ctx.board == null or ctx.game_scene == null:
 				return false
@@ -50,15 +46,7 @@ func _condition_met(ctx: EffectContext) -> bool:
 						cnt += 1
 			return cnt >= cond_value
 		Condition.BURDEN_IN_HAND:
-			if ctx.game_scene == null:
-				return false
-			var hand_arr = ctx.game_scene.get("current_hand")
-			if not (hand_arr is Array):
-				return false
-			for hc in hand_arr:
-				if hc != null and hc.get_effective_id() == &"burden":
-					return true
-			return false
+			return ctx.actor_has_burden_in_hand()
 		Condition.PLAYER_SHIELD_AT_LEAST:
 			return ctx.caster != null and ctx.caster.shield >= cond_value
 		Condition.PLAYER_HP_BELOW_PERCENT:
@@ -118,6 +106,27 @@ func apply(ctx: EffectContext) -> bool:
 		if ctx.game_scene != null and ctx.game_scene.get("sfx") != null:
 			ctx.game_scene.get("sfx").call("play", "power")
 	for sub in branch:
-		if sub != null:
+		if sub == null:
+			continue
+		if sub.is_self_effect():
+			var self_ctx := ctx.with_target(ctx.caster.board_pos, ctx.caster) if ctx.caster != null else ctx
+			sub.apply(self_ctx)
+		elif sub.target_type != null and sub.target_type.area_type != TargetType.AreaType.SINGLE and ctx.caster != null and ctx.board != null:
+			var cells := sub.target_type.get_affected_cells(ctx.caster.board_pos, ctx.target_cell, ctx.board)
+			for c in cells:
+				var u := ctx.board.get_unit_at(c) as Unit
+				var sub_ctx := ctx.with_target(c, u)
+				if sub.requires_living_target():
+					if not sub_ctx.has_living_target():
+						continue
+					if sub.target_type.type == TargetType.TargetCategory.ENEMY and sub_ctx.target_unit.is_player == ctx.caster.is_player:
+						continue
+				sub.apply(sub_ctx)
+		else:
+			if sub.requires_living_target():
+				if not ctx.has_living_target():
+					continue
+				if sub.target_type != null and sub.target_type.type == TargetType.TargetCategory.ENEMY and ctx.caster != null and ctx.target_unit.is_player == ctx.caster.is_player:
+					continue
 			sub.apply(ctx)
 	return true

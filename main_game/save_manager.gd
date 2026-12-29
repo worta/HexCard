@@ -8,6 +8,7 @@ var sfx_volume: float = 0.85
 var music_volume: float = 0.70
 # 0 = Borderless Fullscreen, 1 = Exclusive Fullscreen, 2 = Windowed
 var display_mode: int = 0
+var has_launched_before: bool = false
 
 var _menu_layer: CanvasLayer = null
 var _disp_opt: OptionButton = null
@@ -32,12 +33,23 @@ func _load_settings() -> void:
 	sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
 	music_volume = clampf(float(cfg.get_value("audio", "music_volume", 0.70)), 0.0, 1.0)
 	display_mode = clampi(int(cfg.get_value("display", "mode", 0)), 0, 2)
+	has_launched_before = bool(cfg.get_value("onboarding", "has_launched_before", false))
+
+func is_first_launch() -> bool:
+	return not has_launched_before and not has_save(false) and not has_save(true)
+
+func mark_first_launch_seen() -> void:
+	if has_launched_before:
+		return
+	has_launched_before = true
+	save_settings()
 
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio", "sfx_volume", sfx_volume)
 	cfg.set_value("audio", "music_volume", music_volume)
 	cfg.set_value("display", "mode", display_mode)
+	cfg.set_value("onboarding", "has_launched_before", has_launched_before)
 	cfg.save(SETTINGS_PATH)
 
 func toggle_fullscreen() -> void:

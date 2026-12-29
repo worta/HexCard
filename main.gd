@@ -65,6 +65,7 @@ func _build_coop_combat_level(act_num: int, is_elite: bool, is_finale: bool, nod
 	else:
 		var pick := EnemyEncounters.pick_encounter_for_act(lvl_act, [])
 		skirmish.enemy_configs = pick["enemies"]
+		skirmish.map_layout = pick.get("map_layout", {})
 	return skirmish
 
 func _on_coop_node_entered(node_id: String, node_type: String, is_elite: bool, is_finale: bool, node_seed: int = 0) -> void:

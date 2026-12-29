@@ -10,6 +10,8 @@ func _ready():
 	mp_btn.pressed.connect(_on_multiplayer)
 	editor_btn.pressed.connect(_on_card_editor)
 	tut_btn.pressed.connect(_on_tutorial)
+	if SaveManager.is_first_launch():
+		_highlight_tutorial_for_first_launch(tut_btn)
 	if has_node("%BestiaryButton"):
 		(%BestiaryButton as Button).pressed.connect(_on_bestiary)
 	if has_node("%ContinueButton"):
@@ -99,10 +101,35 @@ func _setup_dynamic_backdrop() -> void:
 	add_child(ash)
 	move_child(ash, 2)
 
+func _highlight_tutorial_for_first_launch(tut_btn: Button) -> void:
+	if tut_btn == null:
+		return
+	tut_btn.theme_type_variation = &"AccentButton"
+	tut_btn.text = "★  Tutorial  (Start Here)"
+	tut_btn.tooltip_text = "First time playing? Try the quick tutorials to learn combat, turn order, and co-op targeting."
+	var glow_style := StyleBoxFlat.new()
+	glow_style.bg_color = Color(0.28, 0.14, 0.08, 0.96)
+	glow_style.border_color = Color(1.0, 0.86, 0.34, 1.0)
+	glow_style.set_border_width_all(3)
+	glow_style.set_corner_radius_all(8)
+	glow_style.shadow_color = Color(1.0, 0.78, 0.22, 0.55)
+	glow_style.shadow_size = 10
+	glow_style.content_margin_left = 14
+	glow_style.content_margin_right = 14
+	glow_style.content_margin_top = 8
+	glow_style.content_margin_bottom = 8
+	tut_btn.add_theme_stylebox_override("normal", glow_style)
+	if DisplayServer.get_name() != "headless":
+		var tw := create_tween().set_loops()
+		tw.tween_property(tut_btn, "modulate", Color(1.18, 1.12, 0.88, 1.0), 0.75).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(tut_btn, "modulate", Color(1.0, 1.0, 1.0, 1.0), 0.75).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
 func _on_start():
+	SaveManager.mark_first_launch_seen()
 	EventBus.scene_change_requested.emit(Main.SCENES.CHARACTER_SELECT, {})
 
 func _on_multiplayer():
+	SaveManager.mark_first_launch_seen()
 	EventBus.scene_change_requested.emit(Main.SCENES.LOBBY, {})
 
 func _on_quit():
@@ -112,6 +139,7 @@ func _on_card_editor():
 	EventBus.scene_change_requested.emit(Main.SCENES.CARD_EDITOR, {})
 
 func _on_tutorial():
+	SaveManager.mark_first_launch_seen()
 	var layer := CanvasLayer.new()
 	layer.layer = 30
 	add_child(layer)
@@ -186,6 +214,24 @@ func _on_tutorial():
 	turn_desc.add_theme_font_size_override("font_size", 15)
 	vb.add_child(turn_desc)
 
+	var mp_tgt_btn := Button.new()
+	mp_tgt_btn.theme_type_variation = &"AccentButton"
+	mp_tgt_btn.text = "Co-op Enemy Targeting"
+	mp_tgt_btn.custom_minimum_size = Vector2(0, 54)
+	mp_tgt_btn.pressed.connect(func():
+		layer.queue_free()
+		_start_mp_targeting_tutorial()
+	)
+	vb.add_child(mp_tgt_btn)
+
+	var mp_tgt_desc := Label.new()
+	mp_tgt_desc.theme_type_variation = &"MutedLabel"
+	mp_tgt_desc.text = "Master all 6 co-op targeting modes (Nearest, Stalker, Hunter, Rival, Zealot, Breaker) and reach the Bag of Gold unscathed."
+	mp_tgt_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mp_tgt_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mp_tgt_desc.add_theme_font_size_override("font_size", 15)
+	vb.add_child(mp_tgt_desc)
+
 	var back_btn := Button.new()
 	back_btn.theme_type_variation = &"SecondaryButton"
 	back_btn.text = "Back"
@@ -243,6 +289,108 @@ func _start_turn_order_tutorial():
 			CardLibrary.make_card("Executioner's Chop", 1, [Card.Sin.WRATH], [Fx.damage(8, 1)], "Lethal strike.", "Common", &"tut_exec_strike", 4),
 		],
 	}]
+	EventBus.scene_change_requested.emit(Main.SCENES.GAME, {"level": tut_lvl})
+
+func _start_mp_targeting_tutorial():
+	GameStateNode.reset_run("Velvet Dancer")
+	GameStateNode.is_tutorial_mode = true
+	GameStateNode.tutorial_kind = "mp_targeting"
+	var tut_lvl := Level.new()
+	tut_lvl.act_number = 1
+	tut_lvl.level_name = "Tutorial — Co-op Enemy Targeting"
+	tut_lvl.sin_type = Card.Sin.ENVY
+	tut_lvl.demon_name = "Targeting Gauntlet"
+	tut_lvl.description = "Use movement cards to evade every enemy targeting mode alongside your allies and reach the Bag of Gold."
+	tut_lvl.demon_offer = ""
+	tut_lvl.is_boss = false
+	tut_lvl.board_radius = 3
+	tut_lvl.reward_souls = 0
+	tut_lvl.enemy_configs = [
+		{
+			"name": "Nearest Hound",
+			"tier": Unit.EnemyTier.STANDARD,
+			"hand_size": 1,
+			"fixed_order": true,
+			"hp": 40, "atk": 30, "range": 3, "base_weight": 30,
+			"sin": Card.Sin.WRATH, "color": Color(0.88, 0.34, 0.24),
+			"pos": Vector2i(-3, 2),
+			"ai_targeting": Unit.AITargeting.NEAREST,
+			"sprite": "res://assets/sprites/enemy_hellhound.png",
+			"deck_cards": [
+				CardLibrary.make_card("Pounce", 1, [Card.Sin.WRATH], [Fx.damage(30, 3)], "Strikes the closest hero in Range 3.", "Common", &"tut_tgt_nearest", 1),
+			],
+		},
+		{
+			"name": "Stalker Shade",
+			"tier": Unit.EnemyTier.STANDARD,
+			"hand_size": 1,
+			"fixed_order": true,
+			"hp": 40, "atk": 30, "range": 4, "base_weight": 30,
+			"sin": Card.Sin.ENVY, "color": Color(0.68, 0.34, 0.92),
+			"pos": Vector2i(0, -3),
+			"ai_targeting": Unit.AITargeting.STALKER,
+			"sprite": "res://assets/sprites/enemy_reaper.png",
+			"deck_cards": [
+				CardLibrary.make_card("Far Snipe", 1, [Card.Sin.ENVY], [Fx.damage(30, 4)], "Strikes the farthest hero in Range 4.", "Common", &"tut_tgt_stalker", 1),
+			],
+		},
+		{
+			"name": "Hunter Imp",
+			"tier": Unit.EnemyTier.STANDARD,
+			"hand_size": 1,
+			"fixed_order": true,
+			"hp": 40, "atk": 30, "range": 2, "base_weight": 30,
+			"sin": Card.Sin.LUST, "color": Color(0.95, 0.28, 0.44),
+			"pos": Vector2i(2, -3),
+			"ai_targeting": Unit.AITargeting.HUNTER,
+			"sprite": "res://assets/sprites/enemy_imp.png",
+			"deck_cards": [
+				CardLibrary.make_card("Cull the Weak", 1, [Card.Sin.LUST], [Fx.damage(30, 2)], "Strikes the lowest-HP hero in Range 2.", "Common", &"tut_tgt_hunter", 1),
+			],
+		},
+		{
+			"name": "Rival Brute",
+			"tier": Unit.EnemyTier.STANDARD,
+			"hand_size": 1,
+			"fixed_order": true,
+			"hp": 40, "atk": 30, "range": 2, "base_weight": 30,
+			"sin": Card.Sin.PRIDE, "color": Color(0.96, 0.72, 0.24),
+			"pos": Vector2i(1, 2),
+			"ai_targeting": Unit.AITargeting.RIVAL,
+			"sprite": "res://assets/sprites/enemy_brute.png",
+			"deck_cards": [
+				CardLibrary.make_card("Challenge", 1, [Card.Sin.PRIDE], [Fx.damage(30, 2)], "Strikes the highest-HP hero in Range 2.", "Common", &"tut_tgt_rival", 1),
+			],
+		},
+		{
+			"name": "Zealot Cultist",
+			"tier": Unit.EnemyTier.STANDARD,
+			"hand_size": 1,
+			"fixed_order": true,
+			"hp": 40, "atk": 30, "range": 2, "base_weight": 30,
+			"sin": Card.Sin.WRATH, "color": Color(0.96, 0.46, 0.18),
+			"pos": Vector2i(2, 0),
+			"ai_targeting": Unit.AITargeting.ZEALOT,
+			"sprite": "res://assets/sprites/enemy_cultist.png",
+			"deck_cards": [
+				CardLibrary.make_card("Purge Afflicted", 1, [Card.Sin.WRATH], [Fx.damage(30, 2)], "Strikes the most debuffed hero in Range 2.", "Common", &"tut_tgt_zealot", 1),
+			],
+		},
+		{
+			"name": "Breaker Golem",
+			"tier": Unit.EnemyTier.STANDARD,
+			"hand_size": 1,
+			"fixed_order": true,
+			"hp": 40, "atk": 30, "range": 2, "base_weight": 30,
+			"sin": Card.Sin.SLOTH, "color": Color(0.42, 0.80, 0.96),
+			"pos": Vector2i(1, -2),
+			"ai_targeting": Unit.AITargeting.BREAKER,
+			"sprite": "res://assets/sprites/enemy_golem.png",
+			"deck_cards": [
+				CardLibrary.make_card("Shatter Ward", 1, [Card.Sin.SLOTH], [Fx.damage(30, 2)], "Strikes the most shielded hero in Range 2.", "Common", &"tut_tgt_breaker", 1),
+			],
+		},
+	]
 	EventBus.scene_change_requested.emit(Main.SCENES.GAME, {"level": tut_lvl})
 
 func _on_bestiary() -> void:

@@ -634,4 +634,153 @@ func _test_playstyle_warping_relics() -> void:
 	ally_u.free()
 	e_rng_u.free()
 	hf2.free()
+
+	# Gilded Knuckles dominant sin bonus damage hits enemy (not self)
+	GameStateNode.reset_run("Gilded Broker")
+	GameStateNode.souls = 0
+	var gk_card := CardLibrary.get_card_by_id(&"gilded_knuckles")
+	GameStateNode.deck.clear()
+	GameStateNode.deck.append(gk_card)
+	var hf_gk := HexField.new()
+	hf_gk.generate_board(3)
+	var p_gk := Unit.new()
+	p_gk.is_player = true
+	p_gk.max_hp = 40
+	p_gk.hp = 40
+	p_gk.board = hf_gk
+	p_gk.board_pos = Vector2i.ZERO
+	var e_gk := Unit.new()
+	e_gk.is_player = false
+	e_gk.max_hp = 30
+	e_gk.hp = 30
+	e_gk.board = hf_gk
+	e_gk.board_pos = Vector2i(1, 0)
+	hf_gk.register_unit(p_gk, Vector2i.ZERO)
+	hf_gk.register_unit(e_gk, Vector2i(1, 0))
+	var eh_gk := CardEffectHandler.new()
+	eh_gk.execute_card(gk_card, p_gk, Vector2i(1, 0), hf_gk, null, 0, false, 0)
+	_assert(e_gk.hp == 19, "Gilded Knuckles deals 6+5=11 dmg to enemy when Greed is dominant (30 -> %d)" % e_gk.hp)
+	_assert(p_gk.hp == 40, "Gilded Knuckles bonus damage does not hit player (40 -> %d)" % p_gk.hp)
+	eh_gk.free()
+	p_gk.free()
+	e_gk.free()
+	hf_gk.free()
+
+	# RIVAL targeting fallback when preferred target is out of reach
+	var prev_mp := NetworkManager.is_multiplayer
+	NetworkManager.is_multiplayer = true
+	var hf_riv := HexField.new()
+	hf_riv.generate_board(3)
+	var rival_e := Unit.new()
+	rival_e.is_player = false
+	rival_e.ai_targeting = Unit.AITargeting.RIVAL
+	rival_e.board_pos = Vector2i.ZERO
+	var p_low := Player.new()
+	p_low.hp = 20
+	p_low.board_pos = Vector2i(1, 0)
+	var p_high := Player.new()
+	p_high.hp = 50
+	p_high.board_pos = Vector2i(3, 0)
+	var coop_dict := {1: p_low, 2: p_high}
+	_assert(CombatEnemyAI.choose_target_player(rival_e, Vector2i.ZERO, hf_riv, p_low, coop_dict, -1) == p_high, "RIVAL prefers highest-HP player when unrestricted")
+	_assert(CombatEnemyAI.choose_target_player(rival_e, Vector2i.ZERO, hf_riv, p_low, coop_dict, 1) == p_low, "RIVAL falls back to reachable player when Rival is out of range")
+	NetworkManager.is_multiplayer = prev_mp
+	rival_e.free()
+	p_low.free()
+	p_high.free()
+	hf_riv.free()
+
+	# Multiplayer actor_ctx prevents damage desync between Host (0 Souls, Wrath dominant) and Client (60 Souls, Greed dominant)
+	GameStateNode.reset_run("Cinder Zealot")
+	GameStateNode.souls = 0
+	var hf_mp := HexField.new()
+	hf_mp.generate_board(3)
+	var host_p := Player.new()
+	host_p.is_player = true
+	host_p.board = hf_mp
+	host_p.board_pos = Vector2i(-2, 0)
+	var peer2_p := Player.new()
+	peer2_p.is_player = true
+	peer2_p.board = hf_mp
+	peer2_p.board_pos = Vector2i.ZERO
+	var enemy_mp := Unit.new()
+	enemy_mp.is_player = false
+	enemy_mp.max_hp = 30
+	enemy_mp.hp = 30
+	enemy_mp.board = hf_mp
+	enemy_mp.board_pos = Vector2i(1, 0)
+	hf_mp.register_unit(host_p, Vector2i(-2, 0))
+	hf_mp.register_unit(peer2_p, Vector2i.ZERO)
+	hf_mp.register_unit(enemy_mp, Vector2i(1, 0))
+	var remote_ctx := {
+		"souls": 60,
+		"dominant_sin": "Greed",
+		"deck_sin_counts": {Card.Sin.GREED: 6},
+		"hand_weight": 10,
+		"burden_in_hand": true,
+		"relics": ["gravity_anchor", "lead_pendulum"],
+	}
+	var eh_mp := CardEffectHandler.new()
+	var gk_mp := CardLibrary.get_card_by_id(&"gilded_knuckles")
+	eh_mp.execute_card(gk_mp, peer2_p, Vector2i(1, 0), hf_mp, null, 0, false, 0, remote_ctx)
+	# Gilded Knuckles: 6 base + floor(60/20)=3 soul bonus + 5 dominant Greed = 14 dmg
+	_assert(enemy_mp.hp == 16, "Remote Gilded Knuckles uses Peer 2 actor_ctx (60 Souls + Greed dom = 14 dmg; 30 -> %d)" % enemy_mp.hp)
+	_assert(GameStateNode.souls == 0, "Remote actor_ctx does not mutate Host GameStateNode.souls")
+	# Gravity Anchor override works independently of local GameStateNode.relics
+	hf_mp.active_gravity_anchor_override = 1
+	hf_mp.push_unit(enemy_mp, Vector2i.ZERO, 1)
+	hf_mp.active_gravity_anchor_override = -1
+	_assert(enemy_mp.hp == 12, "Gravity Anchor override applies 4 slam dmg even when local peer lacks relic (16 -> %d)" % enemy_mp.hp)
+	eh_mp.free()
+	host_p.free()
+	peer2_p.free()
+	enemy_mp.free()
+	hf_mp.free()
+
+	# Co-op Enemy Targeting Tutorial full 5-turn mathematical puzzle verification
+	var hf_tt := HexField.new()
+	hf_tt.generate_board(3)
+	var tp := Player.new()
+	tp.hp = 25; tp.max_hp = 25; tp.shield = 0; tp.vulnerable = 0; tp.board_pos = Vector2i(-3, 1)
+	var t_squire := Player.new()
+	t_squire.hp = 10; t_squire.max_hp = 40; t_squire.shield = 0; t_squire.vulnerable = 0; t_squire.board_pos = Vector2i(-1, 2)
+	var t_paladin := Player.new()
+	t_paladin.hp = 60; t_paladin.max_hp = 60; t_paladin.shield = 15; t_paladin.vulnerable = 0; t_paladin.board_pos = Vector2i(0, -1)
+	var t_martyr := Player.new()
+	t_martyr.hp = 18; t_martyr.max_hp = 40; t_martyr.shield = 0; t_martyr.vulnerable = 4; t_martyr.board_pos = Vector2i(2, 1)
+	var tut_coop := {1: tp, 2: t_squire, 3: t_paladin, 4: t_martyr}
+	var te := Unit.new()
+	te.is_player = false
+	# Turn 1: NEAREST at (-3,2) Rng 3
+	te.ai_targeting = Unit.AITargeting.NEAREST
+	_assert(CombatEnemyAI.choose_target_player(te, Vector2i(-3, 2), hf_tt, tp, tut_coop, 3) == tp, "MP Tut T1: Staying at (-3,1) gets targeted by NEAREST")
+	tp.board_pos = Vector2i(-1, -1)
+	_assert(CombatEnemyAI.choose_target_player(te, Vector2i(-3, 2), hf_tt, tp, tut_coop, 3) == t_squire, "MP Tut T1: Moving to (-1,-1) diverts NEAREST to Wounded Squire")
+	# Turn 2: STALKER at (0,-3) Rng 4
+	te.ai_targeting = Unit.AITargeting.STALKER
+	_assert(CombatEnemyAI.choose_target_player(te, Vector2i(0, -3), hf_tt, tp, tut_coop, 4) == tp, "MP Tut T2: Staying at (-1,-1) gets targeted by STALKER")
+	tp.board_pos = Vector2i(0, -2)
+	_assert(CombatEnemyAI.choose_target_player(te, Vector2i(0, -3), hf_tt, tp, tut_coop, 4) == t_paladin, "MP Tut T2: Stepping closer to (0,-2) diverts STALKER to Iron Paladin")
+	# Turn 3: HUNTER at (2,-3) Rng 2
+	te.ai_targeting = Unit.AITargeting.HUNTER
+	_assert(CombatEnemyAI.choose_target_player(te, Vector2i(2, -3), hf_tt, tp, tut_coop, 2) == tp, "MP Tut T3: Staying at (0,-2) gets targeted by HUNTER")
+	tp.board_pos = Vector2i(0, 0)
+	_assert(CombatEnemyAI.choose_target_player(te, Vector2i(2, -3), hf_tt, tp, tut_coop, 2) == t_paladin, "MP Tut T3: Moving to (0,0) leaves HUNTER range -> hits Iron Paladin")
+	# Turn 4: RIVAL at (1,2) Rng 2, ZEALOT at (2,0) Rng 2, BREAKER at (1,-2) Rng 2
+	tp.board_pos = Vector2i(1, 0)
+	te.ai_targeting = Unit.AITargeting.RIVAL
+	_assert(CombatEnemyAI.choose_target_player(te, Vector2i(1, 2), hf_tt, tp, tut_coop, 2) == tp, "MP Tut T4: Stepping to (1,0) gets targeted by RIVAL")
+	tp.board_pos = Vector2i(2, -1)
+	_assert(CombatEnemyAI.choose_target_player(te, Vector2i(1, 2), hf_tt, tp, tut_coop, 2) == t_martyr, "MP Tut T4: North path (2,-1) diverts RIVAL to Cursed Martyr")
+	te.ai_targeting = Unit.AITargeting.ZEALOT
+	_assert(CombatEnemyAI.choose_target_player(te, Vector2i(2, 0), hf_tt, tp, tut_coop, 2) == t_martyr, "MP Tut T4: ZEALOT ignores player at (2,-1) and targets Cursed Martyr (4 Vuln)")
+	te.ai_targeting = Unit.AITargeting.BREAKER
+	_assert(CombatEnemyAI.choose_target_player(te, Vector2i(1, -2), hf_tt, tp, tut_coop, 2) == t_paladin, "MP Tut T4: BREAKER ignores player at (2,-1) and targets Iron Paladin (15 Shd)")
+	_assert(hf_tt.hex_distance(Vector2i(2, -1), Vector2i(3, 0)) == 2, "MP Tut T5: Bag of Gold at (3,0) is 2 steps from (2,-1)")
+	te.free()
+	tp.free()
+	t_squire.free()
+	t_paladin.free()
+	t_martyr.free()
+	hf_tt.free()
 	GameStateNode.reset_run("Cinder Zealot")

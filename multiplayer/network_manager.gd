@@ -7,7 +7,7 @@ signal lobby_left_signal()
 signal roster_changed(roster: Dictionary)
 signal handshake_failed(reason: String)
 signal coop_run_started(act_number: int, encounter_seed: int)
-signal remote_card_play_received(actor_peer: int, card_id: StringName, target_cell: Vector2i, use_alt: bool)
+signal remote_card_play_received(actor_peer: int, card_id: StringName, target_cell: Vector2i, use_alt: bool, actor_ctx: Dictionary)
 signal remote_end_turn_received(actor_peer: int, turn_order_value: int)
 signal coop_hazards_synced(hazards_data: Array)
 signal coop_crumble_synced(collapsed_cells: Array, next_cracking: Vector2i)
@@ -23,6 +23,8 @@ signal coop_revive_received(target_peer: int, reviver_peer: int)
 signal coop_player_placed(peer_id: int, cell: Vector2i)
 signal coop_placement_done()
 signal coop_player_hp_synced(peer_id: int, cur_hp: int, max_hp_val: int, bonus_str: int)
+signal coop_player_combat_stats_synced(peer_id: int, stats: Dictionary)
+signal coop_victory_synced()
 signal coop_full_state_synced(snapshot: Dictionary)
 signal coop_ready_peers_updated(ready_peers: Dictionary)
 
@@ -433,13 +435,42 @@ func rpc_sync_player_placement(peer_id: int, cell: Vector2i) -> void:
 func rpc_sync_placement_done() -> void:
 	coop_placement_done.emit()
 
-func request_play_card(card_id: StringName, target_cell: Vector2i, use_alt: bool) -> void:
+func sync_local_player_combat_stats(stats: Dictionary) -> void:
 	if not is_multiplayer:
 		return
 	if is_host:
-		rpc_sync_board_action.rpc(1, card_id, target_cell, use_alt)
+		rpc_sync_player_combat_stats.rpc(1, stats)
 	else:
-		rpc_id(1, "rpc_request_play_card", card_id, target_cell, use_alt)
+		rpc_id(1, "rpc_request_sync_player_combat_stats", stats)
+
+@rpc("any_peer", "reliable")
+func rpc_request_sync_player_combat_stats(stats: Dictionary) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if not roster.has(sender_id) or not bool(roster[sender_id].get("verified", false)):
+		return
+	rpc_sync_player_combat_stats.rpc(sender_id, stats)
+
+@rpc("authority", "call_local", "reliable")
+func rpc_sync_player_combat_stats(peer_id: int, stats: Dictionary) -> void:
+	coop_player_combat_stats_synced.emit(peer_id, stats)
+
+func sync_combat_victory() -> void:
+	if is_multiplayer and is_host:
+		rpc_sync_combat_victory.rpc()
+
+@rpc("authority", "call_local", "reliable")
+func rpc_sync_combat_victory() -> void:
+	coop_victory_synced.emit()
+
+func request_play_card(card_id: StringName, target_cell: Vector2i, use_alt: bool, actor_ctx: Dictionary = {}) -> void:
+	if not is_multiplayer:
+		return
+	if is_host:
+		rpc_sync_board_action.rpc(1, card_id, target_cell, use_alt, actor_ctx)
+	else:
+		rpc_id(1, "rpc_request_play_card", card_id, target_cell, use_alt, actor_ctx)
 
 func request_end_turn(new_turn_order_value: int = -1) -> void:
 	if not is_multiplayer:
@@ -642,7 +673,7 @@ func rpc_sync_apostate_card(peer_id: int, card_name: String, specs: Array) -> vo
 	peer_apostate_cards[peer_id] = {"name": card_name, "specs": specs.duplicate(true)}
 
 @rpc("any_peer", "reliable")
-func rpc_request_play_card(card_id: StringName, target_cell: Vector2i, use_alt: bool) -> void:
+func rpc_request_play_card(card_id: StringName, target_cell: Vector2i, use_alt: bool, actor_ctx: Dictionary = {}) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
@@ -650,7 +681,7 @@ func rpc_request_play_card(card_id: StringName, target_cell: Vector2i, use_alt: 
 		return
 	if card_id != ApostateForge.CARD_ID and CardLibrary.get_card_by_id(card_id) == null:
 		return
-	rpc_sync_board_action.rpc(sender_id, card_id, target_cell, use_alt)
+	rpc_sync_board_action.rpc(sender_id, card_id, target_cell, use_alt, actor_ctx)
 
 @rpc("any_peer", "reliable")
 func rpc_request_end_turn(new_turn_order_value: int = -1) -> void:
@@ -719,8 +750,8 @@ func rpc_start_coop_run(act_number: int, encounter_seed: int, server_roster: Dic
 	EventBus.scene_change_requested.emit(Main.SCENES.LEVEL_SELECT, {})
 
 @rpc("authority", "call_local", "reliable")
-func rpc_sync_board_action(actor_peer: int, card_id: StringName, target_cell: Vector2i, use_alt: bool) -> void:
-	remote_card_play_received.emit(actor_peer, card_id, target_cell, use_alt)
+func rpc_sync_board_action(actor_peer: int, card_id: StringName, target_cell: Vector2i, use_alt: bool, actor_ctx: Dictionary = {}) -> void:
+	remote_card_play_received.emit(actor_peer, card_id, target_cell, use_alt, actor_ctx)
 
 @rpc("authority", "call_local", "reliable")
 func rpc_sync_end_turn(actor_peer: int, turn_order_value: int = -1) -> void:

@@ -10,14 +10,15 @@ func execute_card(
 	game_scene: Node,
 	sins_played_this_turn: int,
 	use_alt: bool = false,
-	unique_sins_played_this_turn: int = 0
+	unique_sins_played_this_turn: int = 0,
+	actor_ctx: Dictionary = {}
 ) -> bool:
 	if card == null or caster == null or board == null:
 		return false
 	if card.tainted:
 		return true
 
-	var base_ctx := EffectContext.new(caster, board, target_cell, game_scene, sins_played_this_turn, card, unique_sins_played_this_turn)
+	var base_ctx := EffectContext.new(caster, board, target_cell, game_scene, sins_played_this_turn, card, unique_sins_played_this_turn, actor_ctx)
 	var chosen_effects := card.get_effects_for_mode(use_alt)
 	if chosen_effects.is_empty():
 		return card.exhaust
