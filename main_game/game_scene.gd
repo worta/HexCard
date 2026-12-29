@@ -4822,19 +4822,19 @@ func _on_hex_hovered(cell: Vector2i) -> void:
 			wt_lbl.add_theme_font_size_override("font_size", 13)
 			board_inspector_vbox.add_child(wt_lbl)
 
-			var tgt_info: Dictionary = u.get_targeting_badge()
-			if not tgt_info.is_empty():
-				var tgt_lbl := Label.new()
-				tgt_lbl.text = str(tgt_info.get("tooltip", ""))
-				tgt_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-				tgt_lbl.add_theme_font_size_override("font_size", 13)
-				tgt_lbl.modulate = (tgt_info.get("color", Color(0.95, 0.78, 0.42)) as Color).lightened(0.22)
-				board_inspector_vbox.add_child(tgt_lbl)
+			var tgt_info: Dictionary = u.get_ai_tag()
+			var tgt_tip := str(tgt_info.get("tooltip", "")) if not tgt_info.is_empty() else "Nearest: Targets the closest player (respects Taunt)."
+			var tgt_lbl := Label.new()
+			tgt_lbl.text = tgt_tip
+			tgt_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			tgt_lbl.add_theme_font_size_override("font_size", 13)
+			tgt_lbl.modulate = (tgt_info.get("color", Color(0.95, 0.78, 0.42)) as Color).lightened(0.22)
+			board_inspector_vbox.add_child(tgt_lbl)
 			if u.enemy_hand.size() > 0:
 				var intent_parts: Array[String] = []
 				for ec in u.enemy_hand:
 					if ec != null:
-						intent_parts.append("%s: %s" % [ec.name, ec.get_display_description()])
+						intent_parts.append("%s: %s" % [ec.name, ec.get_description()])
 				if not intent_parts.is_empty():
 					var ic_lbl := Label.new()
 					ic_lbl.text = "Intent: " + " | ".join(intent_parts)

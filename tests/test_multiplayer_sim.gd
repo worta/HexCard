@@ -777,6 +777,11 @@ func _test_playstyle_warping_relics() -> void:
 	te.ai_targeting = Unit.AITargeting.BREAKER
 	_assert(CombatEnemyAI.choose_target_player(te, Vector2i(1, -2), hf_tt, tp, tut_coop, 2) == t_paladin, "MP Tut T4: BREAKER ignores player at (2,-1) and targets Iron Paladin (15 Shd)")
 	_assert(hf_tt.hex_distance(Vector2i(2, -1), Vector2i(3, 0)) == 2, "MP Tut T5: Bag of Gold at (3,0) is 2 steps from (2,-1)")
+	# Verify Unit.get_ai_tag() and Card.get_description() used by Board Inspector hover
+	te.ai_targeting = Unit.AITargeting.RIVAL
+	_assert(str(te.get_ai_tag().get("label", "")) == "RIVAL", "Unit.get_ai_tag() returns RIVAL badge")
+	var sample_ec := CardLibrary.make_card("Test Strike", 1, [Card.Sin.WRATH], [Fx.damage(6, 1)], "", "Common", &"test_hover_ec", 1)
+	_assert(sample_ec.get_description().length() > 0, "Card.get_description() returns non-empty text for Board Inspector")
 	te.free()
 	tp.free()
 	t_squire.free()
