@@ -147,6 +147,40 @@ func get_primary_effect(use_alt: bool = false) -> Effect:
 			return e
 	return null
 
+func get_followup_effect(use_alt: bool = false) -> Effect:
+	var primary := get_primary_effect(use_alt)
+	if primary == null or not (primary is MoveSteps):
+		return null
+	var fallback: Effect = null
+	for e in get_effects_for_mode(use_alt):
+		if e == null or e is MoveSteps or e.target_type == null or e.is_self_effect():
+			continue
+		if fallback == null:
+			fallback = e
+		if e.target_type.type in [TargetType.TargetCategory.ENEMY, TargetType.TargetCategory.UNIT, TargetType.TargetCategory.ANY_HEX]:
+			return e
+	return fallback
+
+func has_followup_after_move(use_alt: bool = false) -> bool:
+	return get_followup_effect(use_alt) != null
+
+func get_followup_target_type(use_alt: bool = false) -> TargetType:
+	var eff := get_followup_effect(use_alt)
+	return eff.target_type if eff != null else null
+
+func get_followup_highlight_kind(use_alt: bool = false) -> StringName:
+	var tt := get_followup_target_type(use_alt)
+	return tt.get_highlight_kind() if tt != null else &"self"
+
+func get_followup_valid_cells(caster: Unit, board: HexField, use_alt: bool = false) -> Array[Vector2i]:
+	var eff := get_followup_effect(use_alt)
+	if eff == null or eff.target_type == null:
+		return []
+	var rng := eff.get_range()
+	if caster != null and not eff.target_type.movement and eff.target_type.type in [TargetType.TargetCategory.ENEMY, TargetType.TargetCategory.ALLY, TargetType.TargetCategory.UNIT, TargetType.TargetCategory.ANY_HEX]:
+		rng += caster.bonus_range
+	return eff.target_type.get_valid_cells(caster, board, rng)
+
 func get_primary_target_type(use_alt: bool = false) -> TargetType:
 	var eff := get_primary_effect(use_alt)
 	return eff.target_type if eff != null else null

@@ -9,6 +9,7 @@ enum AITargeting { NEAREST, HUNTER, RIVAL, STALKER, BREAKER, ZEALOT }
 enum AIPathing { NORMAL, MAD, CAREFUL }
 
 @export var unit_name: String = "Demon"
+@export var flavor_text: String = ""
 @export var max_hp: int = 20
 @export var hp: int = 20
 @export var shield: int = 0
@@ -358,6 +359,9 @@ func get_pathing_tag() -> Dictionary:
 
 func setup_from_config(cfg: Dictionary, hex_board: HexField) -> void:
 	unit_name = cfg.get("name", "Demon")
+	flavor_text = str(cfg.get("lore", ""))
+	if flavor_text == "":
+		flavor_text = EnemyEncounters.get_flavor_for_name(unit_name)
 	max_hp = cfg.get("hp", 20)
 	hp = max_hp
 	attack_damage = cfg.get("atk", 6)

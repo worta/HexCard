@@ -126,6 +126,9 @@ func save_run(is_mp: bool = false) -> bool:
 	var used_evs: Array = []
 	for ev in GameStateNode.used_event_ids:
 		used_evs.append(String(ev))
+	var used_encs: Array = []
+	for eid in GameStateNode.used_encounter_ids:
+		used_encs.append(str(eid))
 	var cleared_ids: Array = []
 	for cid in GameStateNode.map_cleared_ids:
 		cleared_ids.append(String(cid))
@@ -152,6 +155,7 @@ func save_run(is_mp: bool = false) -> bool:
 		"relics": relic_ids,
 		"virtues": virtue_ids,
 		"used_event_ids": used_evs,
+		"used_encounter_ids": used_encs,
 		"apostate_crafted": GameStateNode.apostate_crafted,
 		"apostate_card_name": GameStateNode.apostate_card_name,
 		"apostate_card_specs": GameStateNode.apostate_card_specs,
@@ -226,6 +230,9 @@ func load_run(is_mp: bool = false) -> bool:
 	GameStateNode.used_event_ids.clear()
 	for ev in data.get("used_event_ids", []):
 		GameStateNode.used_event_ids.append(StringName(str(ev)))
+	GameStateNode.used_encounter_ids.clear()
+	for eid in data.get("used_encounter_ids", []):
+		GameStateNode.used_encounter_ids.append(str(eid))
 	if data.get("run_stats", null) is Dictionary:
 		GameStateNode.run_stats = data["run_stats"]
 	GameStateNode.run_active = true

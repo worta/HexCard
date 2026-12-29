@@ -42,6 +42,7 @@ var discard_pile: Array[Card] = []
 var max_energy: int = 3
 var energy: int = 3
 var turn_number: int = 1
+var _local_first_turn_done: bool = false
 var _last_crumble_turn: int = 0
 var is_player_turn: bool = true
 var sins_played_this_turn: int = 0
@@ -121,10 +122,14 @@ var _hovered_intent_enemy: Unit = null
 var _intent_row_panels: Dictionary = {} # Unit -> PanelContainer
 var board_inspector_panel: PanelContainer
 var board_inspector_vbox: VBoxContainer
+var _pinned_inspector_unit: Unit = null
 var _pending_move_steps: int = 0
 var _pending_move_card: Card = null
 var _pending_move_use_alt: bool = false
 var _move_step_in_flight: bool = false
+var _pending_followup_card: Card = null
+var _pending_followup_use_alt: bool = false
+var _pending_followup_ctx: Dictionary = {}
 
 func _ready():
 	level = GameStateNode.current_level
@@ -841,6 +846,7 @@ func _setup_combat() -> void:
 
 	# Initialize weight-based turn order (both player and enemies use deck/hand weight)
 	turn_number = 0
+	_local_first_turn_done = false
 	_last_crumble_turn = 0
 	combat_over = false
 	active_powers.clear()
@@ -935,6 +941,7 @@ func _start_player_turn(redraw_hand: bool = true) -> void:
 	_pending_move_card = null
 	_pending_move_use_alt = false
 	_move_step_in_flight = false
+	_clear_followup()
 	is_player_turn = true
 	_set_active_turn_unit(player)
 	sins_played_this_turn = 0
@@ -946,7 +953,8 @@ func _start_player_turn(redraw_hand: bool = true) -> void:
 	_saved_energy_for_next_turn = 0
 	double_next_card = false
 	next_card_discount = 0
-	if turn_number == 1:
+	if not _local_first_turn_done:
+		_local_first_turn_done = true
 		if GameStateNode.has_relic(&"spark_of_dawn"):
 			energy += 2
 		if GameStateNode.has_relic(&"midas_coin") and GameStateNode.souls >= 40:
@@ -1029,6 +1037,8 @@ func draw_cards(count: int) -> void:
 			drawn += 1
 	if drawn > 0 and sfx != null:
 		sfx.play("draw")
+	hand.can_play_turn = (is_player_turn and not combat_over and not _placement_phase)
+	hand.cost_discount = next_card_discount
 	hand.display_hand(current_hand, energy)
 	_refresh_hud()
 
@@ -1402,12 +1412,15 @@ func _on_card_clicked(card_ui: CardUI, card: Card) -> void:
 		_clear_selection()
 		return
 
-	# Do not accidentally end ongoing movement if the player clicks a card
+	# Do not accidentally end ongoing movement or follow-up aiming if the player clicks a card
 	if _pending_move_steps > 0:
 		hint_label.text = "Move (%d step%s left): Click a blue hex to step, or click your hero to finish moving." % [
 			_pending_move_steps,
 			"" if _pending_move_steps == 1 else "s",
 		]
+		return
+	if _pending_followup_card != null:
+		hint_label.text = "%s: Aim the follow-up effect (click a highlighted hex, or click your hero to skip)." % _pending_followup_card.name
 		return
 
 	selected_card_ui = card_ui
@@ -1466,12 +1479,50 @@ func _show_step_move_highlights() -> void:
 		"" if _pending_move_steps == 1 else "s",
 	]
 
+func _clear_followup() -> void:
+	_pending_followup_card = null
+	_pending_followup_use_alt = false
+	_pending_followup_ctx = {}
+
+func _begin_followup_targeting() -> void:
+	if _pending_followup_card == null or not is_instance_valid(player) or player.hp <= 0 or combat_over:
+		_clear_followup()
+		_clear_selection()
+		return
+	var card := _pending_followup_card
+	var use_alt := _pending_followup_use_alt
+	valid_target_cells.clear()
+	var cells := card.get_followup_valid_cells(player, hex_field, use_alt)
+	if cells.is_empty():
+		var cname := card.name
+		_clear_followup()
+		_clear_selection()
+		hint_label.text = "%s: No valid targets in range from new position." % cname
+		return
+	for c in cells:
+		valid_target_cells[c] = true
+	var kind := card.get_followup_highlight_kind(use_alt)
+	var attack_cells: Array[Vector2i] = []
+	var self_cells: Array[Vector2i] = []
+	if kind == &"attack":
+		attack_cells = cells
+		self_cells.append(player.board_pos)
+	else:
+		self_cells = cells
+	hex_field.set_highlights([], attack_cells, self_cells)
+	if not _hand_manual_open:
+		_set_hand_collapsed(true)
+	hint_label.text = "%s: Aim follow-up effect (click a highlighted hex, or click your hero to skip)." % card.name
+
 func _finish_pending_move() -> void:
 	_pending_move_steps = 0
 	_pending_move_card = null
 	_pending_move_use_alt = false
 	_move_step_in_flight = false
-	_clear_selection()
+	if _pending_followup_card != null:
+		_begin_followup_targeting()
+	else:
+		_clear_selection()
 
 func _compute_and_show_targets(card: Card) -> void:
 	valid_target_cells.clear()
@@ -1550,6 +1601,22 @@ func _on_hex_clicked(cell: Vector2i) -> void:
 		if _is_valid_placement_cell(cell):
 			NetworkManager.request_player_placement(cell)
 		return
+	# Clicking an enemy without an active card/move pins its info panel on the right (even off-turn)
+	if selected_card == null and _pending_move_steps <= 0 and _pending_followup_card == null:
+		var clicked_u := hex_field.get_unit_at(cell) as Unit if hex_field != null and hex_field.has_cell(cell) else null
+		if is_instance_valid(clicked_u) and not clicked_u.is_player and clicked_u.hp > 0:
+			if _pinned_inspector_unit == clicked_u:
+				_pinned_inspector_unit = null
+				_on_hex_hovered(cell)
+			else:
+				_pinned_inspector_unit = clicked_u
+				var obj_at := hex_field.get_tile_object(cell)
+				_render_board_inspector(clicked_u, obj_at, true)
+			return
+		elif _pinned_inspector_unit != null:
+			_pinned_inspector_unit = null
+			_on_hex_hovered(cell)
+			return
 	if not is_player_turn:
 		return
 	# Handle ongoing step-by-step movement (1 tile at a time)
@@ -1573,6 +1640,38 @@ func _on_hex_clicked(cell: Vector2i) -> void:
 			NetworkManager.request_move_step(cell)
 			return
 		_apply_single_move_step(player, cell, true)
+		return
+
+	# Handle Phase 2 follow-up targeting after moving (for [Move, Attack] cards like Flame Wave)
+	if _pending_followup_card != null:
+		var f_kind := _pending_followup_card.get_followup_highlight_kind(_pending_followup_use_alt)
+		if cell == player.board_pos and (f_kind == &"attack" or not valid_target_cells.has(cell)):
+			var skipped_name := _pending_followup_card.name
+			_clear_followup()
+			_clear_selection()
+			hint_label.text = "%s follow-up skipped." % skipped_name
+			return
+		if not valid_target_cells.has(cell):
+			_on_hex_hovered(cell)
+			hint_label.text = "%s: Aim follow-up effect (click a highlighted hex, or click your hero to skip)." % _pending_followup_card.name
+			return
+		var f_card := _pending_followup_card
+		var f_alt := _pending_followup_use_alt
+		var f_ctx := _pending_followup_ctx.duplicate()
+		f_ctx["followup_phase"] = true
+		f_ctx["pact_bonus"] = _pact_next_atk_bonus
+		f_ctx["double_next_card"] = double_next_card
+		_clear_followup()
+		_clear_selection()
+		if NetworkManager.is_multiplayer:
+			if active_actor_peer != multiplayer.get_unique_id():
+				return
+			var f_id := f_card.get_effective_id()
+			if f_id == ApostateForge.CARD_ID and GameStateNode.apostate_crafted:
+				NetworkManager.sync_apostate_card(GameStateNode.apostate_card_name, GameStateNode.apostate_card_specs)
+			NetworkManager.request_play_card(f_id, cell, f_alt, f_ctx)
+			return
+		_execute_card_for_actor(player, f_card, cell, f_alt, true, f_ctx)
 		return
 
 	if selected_card == null:
@@ -1652,18 +1751,20 @@ func _collect_local_combat_stats() -> Dictionary:
 func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt: bool, is_local_actor: bool, actor_ctx: Dictionary = {}) -> void:
 	if actor == null or not is_instance_valid(actor) or card == null:
 		return
-	var kind_pre := card.get_highlight_kind_for_mode(use_alt)
+	var is_followup_phase: bool = bool(actor_ctx.get("followup_phase", false))
+	var has_followup: bool = (not is_followup_phase) and actor.is_player and card.has_followup_after_move(use_alt)
+	var kind_pre := card.get_followup_highlight_kind(use_alt) if is_followup_phase else card.get_highlight_kind_for_mode(use_alt)
 	var eff_relics: Array = actor_ctx.get("relics", []) if actor_ctx.has("relics") else []
 	var has_gravity := ("gravity_anchor" in eff_relics) if actor_ctx.has("relics") else (is_local_actor and GameStateNode.has_relic(&"gravity_anchor"))
 	var has_pact := ("pact_third_sin" in eff_relics) if actor_ctx.has("relics") else (is_local_actor and GameStateNode.has_relic(&"pact_third_sin"))
-	if has_gravity and kind_pre == &"move":
+	if not is_followup_phase and has_gravity and kind_pre == &"move":
 		if is_local_actor:
 			hint_label.text = "Gravity Anchor prevents Movement actions!"
 		return
 	var prev_cost: int = int(actor_ctx.get("last_card_cost", _last_card_cost if is_local_actor else -1))
 	var prev_sins: Array = actor_ctx.get("last_card_sins", _last_card_sins if is_local_actor else [])
 	var cur_pact_bonus: int = int(actor_ctx.get("pact_bonus", _pact_next_atk_bonus if is_local_actor else 0))
-	if has_pact and prev_cost >= 0 and not card.sins.is_empty() and card.sins != prev_sins:
+	if not is_followup_phase and has_pact and prev_cost >= 0 and not card.sins.is_empty() and card.sins != prev_sins:
 		actor.add_shield(2)
 		cur_pact_bonus += 2
 		if is_local_actor:
@@ -1692,10 +1793,10 @@ func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt:
 			is_mod_card = true
 			break
 	var paid_cost := card.cost
-	if is_local_actor and not is_mod_card and next_card_discount > 0:
+	if not is_followup_phase and is_local_actor and not is_mod_card and next_card_discount > 0:
 		paid_cost = maxi(0, card.cost - next_card_discount)
 		next_card_discount = 0
-	var should_echo := bool(actor_ctx.get("double_next_card", double_next_card if is_local_actor else false))
+	var should_echo := (not has_followup) and bool(actor_ctx.get("double_next_card", double_next_card if is_local_actor else false))
 	if not is_mod_card and should_echo:
 		if is_local_actor:
 			double_next_card = false
@@ -1707,12 +1808,13 @@ func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt:
 			hex_field.active_gravity_anchor_override = -1
 
 	# Trigger hazard / interactable if player moved onto a tile object
-	if card.get_highlight_kind_for_mode(use_alt) == &"move":
+	if not is_followup_phase and card.get_highlight_kind_for_mode(use_alt) == &"move":
 		actor.hexes_moved_this_turn += 1
 		hex_field._apply_hazard_on_entry(actor, cell)
 		if is_local_actor and hex_field.get_tile_object(cell) == HexField.TileObject.GOLD_BAG and not combat_over:
 			hex_field.tile_objects.erase(cell)
 			hex_field.queue_redraw()
+			_clear_followup()
 			_finish_pending_move()
 			_trigger_victory_sequence()
 			return
@@ -1724,20 +1826,21 @@ func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt:
 	# Audio + procedural VFX feedback (boosted for Rare, Forbidden, and Power cards!)
 	var actor_label := "You" if is_local_actor else actor.unit_name.split(" ")[0]
 	var actor_col := Color(1.0, 0.84, 0.35) if is_local_actor else Color(0.48, 0.88, 1.0)
-	_record_played_card_history(actor_label, actor_col, card, use_alt, not is_local_actor)
-	if not is_local_actor:
-		hint_label.text = "%s played %s!" % [actor_label, card.name]
-		_animate_played_card_banner(actor_label, actor_col, card, false)
+	if not is_followup_phase:
+		_record_played_card_history(actor_label, actor_col, card, use_alt, not is_local_actor)
+		if not is_local_actor:
+			hint_label.text = "%s played %s!" % [actor_label, card.name]
+			_animate_played_card_banner(actor_label, actor_col, card, false)
 
 	var fx_pos := hex_field.map_to_global_center(cell)
 	if vfx != null:
 		vfx.play_card_fx(card, fx_pos, false, actor.position if is_instance_valid(actor) else Vector2.INF)
 	var is_big_card := card.rarity == "Forbidden" or card.rarity == "Rare" or ("Power" in card.tags)
-	var kind := card.get_highlight_kind_for_mode(use_alt)
+	var kind := kind_pre
 	if sfx != null:
 		_play_card_sfx(card, use_alt, kind, is_big_card)
 	# Occasional non-mechanical flavor bark from a living enemy reacting to the card
-	if not enemies.is_empty():
+	if not is_followup_phase and not enemies.is_empty():
 		var living_e: Array[Unit] = []
 		for e in enemies:
 			if is_instance_valid(e) and e.hp > 0:
@@ -1752,17 +1855,17 @@ func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt:
 		actor.play_anim("attack")
 	if kind == &"attack" and is_big_card:
 		_trigger_screen_shake(7.5 if card.rarity == "Forbidden" else 4.5)
-	elif "Power" in card.tags:
+	elif not is_followup_phase and "Power" in card.tags:
 		_trigger_screen_shake(3.5)
 
 	# Power: BURN_ON_HIT
 	var burn_on_hit: int = int(actor_ctx.get("burn_on_hit", active_powers.get(AddPowerEffect.PowerType.BURN_ON_HIT, 0) if is_local_actor else 0))
-	if burn_on_hit > 0 and card.get_highlight_kind_for_mode(use_alt) == &"attack":
+	if burn_on_hit > 0 and kind == &"attack":
 		var hit_u := hex_field.get_unit_at(cell) as Unit
 		if is_instance_valid(hit_u) and not hit_u.is_player and hit_u.hp > 0:
 			hit_u.add_burn(burn_on_hit)
 
-	if is_local_actor:
+	if is_local_actor and not is_followup_phase:
 		GameStateNode.record_stat("cards_played", 1)
 		_last_card_cost = card.cost
 		_last_card_sins = card.sins.duplicate()
@@ -1790,15 +1893,22 @@ func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt:
 				_trigger_enemies_on_exhaust()
 
 		_clear_selection()
+		hand.cost_discount = next_card_discount
 		hand.display_hand(current_hand, energy)
 		# If this was a multi-step Move(x) card (or an attack/self card with bonus MoveSteps), let the player dance step-by-step
 		if kind == &"move":
+			if has_followup:
+				_pending_followup_card = card
+				_pending_followup_use_alt = use_alt
+				_pending_followup_ctx = _build_local_actor_ctx()
 			var total_steps := card.get_max_range_for_mode(use_alt)
 			if total_steps > 1 and _get_adjacent_walkable_cells(actor.board_pos).size() > 0:
 				_pending_move_steps = total_steps - 1
 				_pending_move_card = card
 				_pending_move_use_alt = use_alt
 				_show_step_move_highlights()
+			elif has_followup:
+				_begin_followup_targeting()
 		else:
 			var bonus_steps := 0
 			var eff_list: Array = card.alt_effects if use_alt else card.effects
@@ -1811,7 +1921,8 @@ func _execute_card_for_actor(actor: Player, card: Card, cell: Vector2i, use_alt:
 				_pending_move_use_alt = use_alt
 				_show_step_move_highlights()
 	_refresh_hud()
-	EventBus.card_played.emit(card, cell)
+	if not is_followup_phase:
+		EventBus.card_played.emit(card, cell)
 	if NetworkManager.is_multiplayer and NetworkManager.is_host and not combat_over:
 		call_deferred("_broadcast_full_state", true)
 
@@ -2065,6 +2176,7 @@ func _on_coop_active_peer_synced(next_peer_id: int) -> void:
 	_pending_move_card = null
 	_pending_move_use_alt = false
 	_move_step_in_flight = false
+	_clear_followup()
 	_waiting_for_initial_weights = false
 	double_next_card = false
 	next_card_discount = 0
@@ -2686,13 +2798,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		if _pinned_intent_card != null:
 			_unpin_intent_preview()
-		elif _pending_move_steps <= 0:
+		elif _pinned_inspector_unit != null:
+			_clear_pinned_inspector()
+		elif _pending_move_steps <= 0 and _pending_followup_card == null:
 			_clear_selection()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		if _pinned_intent_card != null:
 			_unpin_intent_preview()
 			get_viewport().set_input_as_handled()
-		elif _pending_move_steps <= 0:
+		elif _pinned_inspector_unit != null:
+			_clear_pinned_inspector()
+			get_viewport().set_input_as_handled()
+		elif _pending_move_steps <= 0 and _pending_followup_card == null:
 			_clear_selection()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_TAB:
 		if selected_card != null and selected_card.has_alt_choice():
@@ -2833,6 +2950,9 @@ func _on_end_turn_pressed() -> void:
 		return
 	if NetworkManager.is_multiplayer and active_actor_peer != multiplayer.get_unique_id():
 		return
+	if _pending_followup_card != null:
+		_clear_followup()
+		_clear_selection()
 	if _pending_move_steps > 0:
 		_finish_pending_move()
 	if current_hand.size() > MAX_HAND_SIZE:
@@ -3524,8 +3644,9 @@ func _trigger_victory_sequence() -> void:
 	if NetworkManager.is_multiplayer:
 		NetworkManager.sync_local_player_hp(GameStateNode.current_hp, GameStateNode.max_hp, GameStateNode.bonus_strength)
 	GameStateNode.mark_level_cleared(level)
-	if level != null and level.is_boss:
-		var ending := "Apotheosis" if GameStateNode.virtues.size() >= 3 else ("Redemption" if GameStateNode.corruption <= 3 else "Damnation")
+	var unlocked_secret_act := (level != null and level.is_boss and level.act_number == 3 and GameStateNode.can_enter_secret_act() and not GameStateNode.run_won)
+	if level != null and level.is_boss and not unlocked_secret_act:
+		var ending := "Apotheosis" if (level.act_number >= 4 and GameStateNode.can_enter_secret_act()) else ("Redemption" if GameStateNode.corruption <= 3 else "Damnation")
 		GameStateNode.set_run_outcome(true, ending)
 	level_ended.emit(true, GameStateNode.souls)
 
@@ -3594,6 +3715,10 @@ func _refresh_hud() -> void:
 	if moral_meter != null and moral_meter.has_method("refresh"):
 		moral_meter.call("refresh")
 	energy_label.text = "⚡ %d / %d" % [energy, max_energy]
+	if hand != null:
+		hand.can_play_turn = (is_player_turn and not combat_over and not _placement_phase)
+		hand.cost_discount = next_card_discount
+		hand.update_energy(energy)
 	pile_label.text = "Deck: %d  •  Hand Wt: %d" % [GameStateNode.deck.size(), _get_hand_weight()]
 	if draw_pile_widget != null and discard_pile_widget != null:
 		var p_col := player.sin_color if is_instance_valid(player) else Color(0.84, 0.58, 0.96)
@@ -3607,6 +3732,7 @@ func _refresh_hud() -> void:
 		var top_disc: Card = discard_pile[discard_pile.size() - 1] if not discard_pile.is_empty() else null
 		discard_pile_widget.update_state(discard_pile.size(), p_col, v_col, char_tex, top_disc, "Deck: %d" % GameStateNode.deck.size())
 	_refresh_turn_order_bar()
+	_refresh_board_inspector_if_pinned()
 	_refresh_powers_bar()
 	_refresh_relics_bar()
 	_refresh_player_status_bar()
@@ -4469,21 +4595,38 @@ func _show_victory_overlay() -> void:
 
 	var header := Label.new()
 	var moral_id := str(GameStateNode.get_moral_state().get("id", "balance"))
-	if level != null and level.is_boss:
-		var ending := "APOTHEOSIS" if moral_id == "pure" else ("REDEMPTION" if moral_id == "balance" else "DAMNATION")
+	var unlocked_secret_act := (level != null and level.is_boss and level.act_number == 3 and GameStateNode.can_enter_secret_act() and not GameStateNode.run_won)
+	if unlocked_secret_act:
+		header.text = "SECRET ACT UNLOCKED — THE TRUE GATE"
+	elif level != null and level.is_boss:
+		var ending := "APOTHEOSIS" if (level.act_number >= 4 and moral_id == "pure") else ("REDEMPTION" if moral_id != "corrupted" else "DAMNATION")
 		header.text = "EPILOGUE: %s" % ending
 	else:
 		header.text = "VICTORY — %s Cleared!" % (level.level_name if level else "Chamber")
 	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	header.add_theme_font_size_override("font_size", 36)
-	header.modulate = Color(1.0, 0.88, 0.42)
+	header.modulate = Color(0.55, 0.92, 0.98) if unlocked_secret_act else Color(1.0, 0.88, 0.42)
 	vbox.add_child(header)
 
 	var sub := Label.new()
-	if level != null and level.is_boss:
-		if moral_id == "pure":
-			sub.text = "Your restraint amid the seven temptations—accepting Virtues where others seized easy power—kept your soul unstained.\nBeyond the shattered seal, a higher gate opens in silence. (Moral State: Pure, Virtues: %d, Souls: %d)" % [GameStateNode.virtues.size(), GameStateNode.souls]
-		elif moral_id == "balance":
+	if unlocked_secret_act:
+		sub.text = "Your restraint amid the three temptations kept your soul unstained.\nBeyond the shattered seal, a hidden fourth layer opens: The True Gate. (Moral State: Pure, Virtues: %d, Souls: %d)" % [GameStateNode.virtues.size(), GameStateNode.souls]
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub.add_theme_font_size_override("font_size", 22)
+		vbox.add_child(sub)
+
+		var secret_btn := Button.new()
+		secret_btn.theme_type_variation = &"AccentButton"
+		secret_btn.text = "Enter Secret Act 4: The True Gate"
+		secret_btn.custom_minimum_size = Vector2(320, 56)
+		secret_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		secret_btn.pressed.connect(func(): EventBus.scene_change_requested.emit(Main.SCENES.LEVEL_SELECT, {}))
+		vbox.add_child(secret_btn)
+		return
+	elif level != null and level.is_boss:
+		if level.act_number >= 4 and moral_id == "pure":
+			sub.text = "You stepped through the True Gate and vanquished its final warden.\nUnstained by sin, your ascent is complete. (Moral State: Pure, Virtues: %d, Souls: %d)" % [GameStateNode.virtues.size(), GameStateNode.souls]
+		elif moral_id != "corrupted":
 			sub.text = "Neither wholly pure nor wholly damned, you walked the razor's edge through Hell.\nYou refused the abyss, though its ash still clings to your cloak. (Moral State: On the Balance, Souls: %d)" % [GameStateNode.souls]
 		else:
 			sub.text = "Every dark bargain left its mark. You shattered the Warden, only to claim a throne forged from your own corruption.\nThe Seven Sins bow—and bind you in turn. (Moral State: Corrupted, Souls: %d)" % [GameStateNode.souls]
@@ -4820,8 +4963,11 @@ func _on_hex_hovered(cell: Vector2i) -> void:
 			_set_hovered_enemy(null)
 	# Live AoE area preview + Damage/KILL preview when hovering a valid target hex
 	_clear_damage_preview()
-	if selected_card != null and is_instance_valid(player) and hex_field != null:
-		var tt := selected_card.get_primary_target_type(selected_use_alt)
+	var preview_card: Card = _pending_followup_card if _pending_followup_card != null else selected_card
+	var preview_alt: bool = _pending_followup_use_alt if _pending_followup_card != null else selected_use_alt
+	if preview_card != null and is_instance_valid(player) and hex_field != null:
+		var tt := preview_card.get_followup_target_type(preview_alt) if _pending_followup_card != null else preview_card.get_primary_target_type(preview_alt)
+		var p_kind := preview_card.get_followup_highlight_kind(preview_alt) if _pending_followup_card != null else preview_card.get_highlight_kind_for_mode(preview_alt)
 		if valid_target_cells.has(cell):
 			var affected: Array[Vector2i] = [cell]
 			if tt != null and tt.area_type != TargetType.AreaType.SINGLE:
@@ -4829,21 +4975,50 @@ func _on_hex_hovered(cell: Vector2i) -> void:
 				hex_field.set_aoe_preview(affected)
 			else:
 				hex_field.set_aoe_preview([])
-			if selected_card.get_highlight_kind_for_mode(selected_use_alt) == &"attack":
-				_show_damage_preview(selected_card, selected_use_alt, affected)
+			if p_kind == &"attack":
+				_show_damage_preview(preview_card, preview_alt, affected)
 		else:
 			hex_field.set_aoe_preview([])
 	if board_inspector_panel == null or board_inspector_vbox == null:
 		return
+	if _pinned_inspector_unit != null and (not is_instance_valid(_pinned_inspector_unit) or _pinned_inspector_unit.hp <= 0):
+		_pinned_inspector_unit = null
 	if not hex_field.has_cell(cell):
-		board_inspector_panel.visible = false
+		if _pinned_inspector_unit != null:
+			var pobj := hex_field.get_tile_object(_pinned_inspector_unit.board_pos)
+			_render_board_inspector(_pinned_inspector_unit, pobj, true)
+		else:
+			board_inspector_panel.visible = false
 		return
 	var u := hex_field.get_unit_at(cell) as Unit
 	var obj := hex_field.get_tile_object(cell)
 	if u == null and obj == HexField.TileObject.NONE:
-		board_inspector_panel.visible = false
+		if _pinned_inspector_unit != null:
+			var pobj := hex_field.get_tile_object(_pinned_inspector_unit.board_pos)
+			_render_board_inspector(_pinned_inspector_unit, pobj, true)
+		else:
+			board_inspector_panel.visible = false
 		return
+	_render_board_inspector(u, obj, u != null and u == _pinned_inspector_unit)
 
+func _clear_pinned_inspector() -> void:
+	_pinned_inspector_unit = null
+	if board_inspector_panel != null:
+		board_inspector_panel.visible = false
+
+func _refresh_board_inspector_if_pinned() -> void:
+	if _pinned_inspector_unit == null or board_inspector_panel == null or hex_field == null:
+		return
+	if not is_instance_valid(_pinned_inspector_unit) or _pinned_inspector_unit.hp <= 0:
+		_clear_pinned_inspector()
+		return
+	if board_inspector_panel.visible:
+		var pobj := hex_field.get_tile_object(_pinned_inspector_unit.board_pos)
+		_render_board_inspector(_pinned_inspector_unit, pobj, true)
+
+func _render_board_inspector(u: Unit, obj: int, is_pinned: bool = false) -> void:
+	if board_inspector_panel == null or board_inspector_vbox == null:
+		return
 	for c in board_inspector_vbox.get_children():
 		c.queue_free()
 
@@ -4853,6 +5028,14 @@ func _on_hex_hovered(cell: Vector2i) -> void:
 		hdr.text = u.unit_name
 		hdr.add_theme_font_size_override("font_size", 18)
 		board_inspector_vbox.add_child(hdr)
+
+		if not u.is_player and u.flavor_text != "":
+			var flv := Label.new()
+			flv.text = u.flavor_text
+			flv.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			flv.add_theme_font_size_override("font_size", 13)
+			flv.modulate = Color(0.84, 0.78, 0.70)
+			board_inspector_vbox.add_child(flv)
 
 		var meta := Label.new()
 		meta.theme_type_variation = &"MutedLabel"
@@ -4876,18 +5059,6 @@ func _on_hex_hovered(cell: Vector2i) -> void:
 			tgt_lbl.add_theme_font_size_override("font_size", 13)
 			tgt_lbl.modulate = (tgt_info.get("color", Color(0.95, 0.78, 0.42)) as Color).lightened(0.22)
 			board_inspector_vbox.add_child(tgt_lbl)
-			if u.enemy_hand.size() > 0:
-				var intent_parts: Array[String] = []
-				for ec in u.enemy_hand:
-					if ec != null:
-						intent_parts.append("%s: %s" % [ec.name, ec.get_description()])
-				if not intent_parts.is_empty():
-					var ic_lbl := Label.new()
-					ic_lbl.text = "Intent: " + " | ".join(intent_parts)
-					ic_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-					ic_lbl.add_theme_font_size_override("font_size", 13)
-					ic_lbl.modulate = Color(0.96, 0.88, 0.74)
-					board_inspector_vbox.add_child(ic_lbl)
 
 		if u.shield > 0:
 			var sl := Label.new()
@@ -4970,6 +5141,13 @@ func _on_hex_hovered(cell: Vector2i) -> void:
 		hdesc.add_theme_font_size_override("font_size", 14)
 		hdesc.modulate = Color(0.92, 0.88, 0.82)
 		board_inspector_vbox.add_child(hdesc)
+
+	if is_pinned:
+		var pin_lbl := Label.new()
+		pin_lbl.theme_type_variation = &"MutedLabel"
+		pin_lbl.text = "Pinned — click empty hex or Esc to close"
+		pin_lbl.add_theme_font_size_override("font_size", 11)
+		board_inspector_vbox.add_child(pin_lbl)
 
 	board_inspector_panel.visible = true
 

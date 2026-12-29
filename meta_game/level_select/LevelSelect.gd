@@ -114,9 +114,9 @@ func _build_act_graph() -> void:
 	var act_num := lvl.act_number if lvl != null else 1
 	var sin_name: String = Card.SIN_NAMES.get(lvl.sin_type, "Hell") if lvl != null else "Hell"
 	var demon := lvl.demon_name if lvl != null else "Demon"
-	var is_final_act := (act_num >= 4)
-
-	title_label.text = "ACT %d OF 4  •  %s (%s)  —  Boss: %s" % [act_num, lvl.level_name if lvl != null else "Infernal Layer", sin_name, demon]
+	var is_final_act := (act_num >= 3)
+	var act_hdr := "SECRET ACT 4" if act_num >= 4 else ("ACT %d OF 3" % act_num)
+	title_label.text = "%s  •  %s (%s)  —  Boss: %s" % [act_hdr, lvl.level_name if lvl != null else "Infernal Layer", sin_name, demon]
 	if lvl != null and lvl.description != "":
 		detail_label.text = "Act Boss: %s — %s" % [demon, lvl.description]
 
@@ -551,7 +551,10 @@ func _start_combat_node(is_elite: bool, is_finale: bool) -> void:
 			var elite_pick := EnemyEncounters.create_elite_golem(Vector2i(2, 0), scale) if (randi() % 2 == 0) else EnemyEncounters.create_elite_duelist(Vector2i(2, -1), scale)
 			skirmish.enemy_configs = [elite_pick, EnemyEncounters.create_chaff_imp(Vector2i(2, 1), scale)]
 		else:
-			var pick := EnemyEncounters.pick_encounter_for_act(act_num, [])
+			var pick := EnemyEncounters.pick_encounter_for_act(act_num, GameStateNode.used_encounter_ids)
+			var enc_id: String = str(pick.get("id", ""))
+			if enc_id != "" and not (enc_id in GameStateNode.used_encounter_ids):
+				GameStateNode.used_encounter_ids.append(enc_id)
 			skirmish.enemy_configs = pick["enemies"]
 			skirmish.map_layout = pick.get("map_layout", {})
 		lvl_to_run = skirmish

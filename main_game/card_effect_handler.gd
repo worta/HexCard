@@ -24,12 +24,24 @@ func execute_card(
 		return card.exhaust
 	var any_applied := false
 
+	var is_move_primary := card.get_highlight_kind_for_mode(use_alt) == &"move"
+	var is_followup_phase: bool = bool(actor_ctx.get("followup_phase", false))
+	var defer_targeted_to_followup: bool = (not is_followup_phase) and caster.is_player and is_move_primary and card.has_followup_after_move(use_alt)
 	for eff in chosen_effects:
 		if eff == null:
 			continue
-		# Enemy AI handles movement steps before executing card effects
-		if not caster.is_player and eff is MoveSteps:
-			continue
+		if is_followup_phase:
+			# Phase 2 of a [Move, Attack] card: MoveSteps and self-buffs already ran in Phase 1.
+			if eff is MoveSteps or eff.is_self_effect():
+				continue
+		else:
+			# Enemy AI handles movement steps before executing card effects;
+			# for player [Attack, Move] cards, game_scene grants step-by-step _pending_move_steps afterward.
+			if eff is MoveSteps and (not caster.is_player or not is_move_primary):
+				continue
+			# For player [Move, Attack] cards, defer targeted offensive effects to Phase 2 (after moving).
+			if defer_targeted_to_followup and not (eff is MoveSteps) and not eff.is_self_effect():
+				continue
 		if eff.is_self_effect():
 			var self_ctx := base_ctx.with_target(caster.board_pos, caster)
 			if eff.apply(self_ctx):

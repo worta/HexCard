@@ -32,6 +32,7 @@ var base_turn_weight: int = 4
 var relics: Array[StringName] = []
 var virtues: Array[StringName] = []
 var used_event_ids: Array[StringName] = []
+var used_encounter_ids: Array[String] = []
 var apostate_crafted: bool = false
 var apostate_card_name: String = "Apocrypha"
 var apostate_card_specs: Array[Dictionary] = []
@@ -101,13 +102,13 @@ func _build_campaign_levels() -> void:
 		Card.Sin.ENVY, Card.Sin.GREED, Card.Sin.SLOTH, Card.Sin.PRIDE,
 	]
 	all_sins.shuffle()
-	var chosen_sins: Array[int] = all_sins.slice(0, 4)
+	var chosen_sins: Array[int] = all_sins.slice(0, 3)
 
 	for i in range(chosen_sins.size()):
 		var act_num := i + 1
 		var sin_t: int = chosen_sins[i]
-		var is_final := (act_num == 4)
-		var hp_scale := 0.78 + float(i) * 0.16
+		var is_final := (act_num == 3)
+		var hp_scale := 0.78 + float(i) * 0.18
 		var boss_cfg := EnemyEncounters.pick_boss_for_sin(sin_t, Vector2i(2, 0), hp_scale)
 		var boss_name: String = str(boss_cfg.get("name", "Boss"))
 		var gimmick: String = str(boss_cfg.get("gimmick", ""))
@@ -116,6 +117,28 @@ func _build_campaign_levels() -> void:
 		if is_final:
 			enemies_arr.append(EnemyEncounters.create_chaff_wisp(Vector2i(2, -2), hp_scale))
 		levels.append(_make_level(act_num, meta["name"], sin_t, boss_name, gimmick, meta["offer"], is_final, 3, enemies_arr))
+
+	# Secret Act 4: unlocked after Act 3 if the player's Moral State is Pure
+	var secret_scale := 1.26
+	var secret_boss: Dictionary = {}
+	for bcfg in EnemyEncounters.get_bosses_for_sin(Card.Sin.PRIDE, Vector2i(2, 0), secret_scale):
+		if str(bcfg.get("name", "")) == "Lucifer, Morning Star":
+			secret_boss = bcfg
+			break
+	if secret_boss.is_empty():
+		secret_boss = EnemyEncounters.pick_boss_for_sin(Card.Sin.PRIDE, Vector2i(2, 0), secret_scale)
+	var secret_enemies: Array = [secret_boss, EnemyEncounters.create_chaff_wisp(Vector2i(2, -2), secret_scale)]
+	levels.append(_make_level(
+		4,
+		"The True Gate",
+		Card.Sin.PRIDE,
+		str(secret_boss.get("name", "Lucifer, Morning Star")),
+		str(secret_boss.get("gimmick", "")),
+		"Bow at the threshold (+2 Strength, +2 Corruption).",
+		true,
+		3,
+		secret_enemies
+	))
 
 func _make_level(
 	act_num: int,
@@ -211,6 +234,7 @@ func reset_run(character_name: String = "Fallen Sovereign", chosen_venial_sin: i
 	relics.clear()
 	virtues.clear()
 	used_event_ids.clear()
+	used_encounter_ids.clear()
 	apostate_crafted = false
 	apostate_card_name = "Apocrypha"
 	apostate_card_specs.clear()
@@ -393,6 +417,9 @@ func get_moral_state() -> Dictionary:
 func get_moral_label() -> String:
 	return str(get_moral_state().get("label", "On the Balance"))
 
+func can_enter_secret_act() -> bool:
+	return str(get_moral_state().get("id", "balance")) == "pure"
+
 func add_virtue(id: StringName) -> void:
 	if id == &"" or id in virtues:
 		return
@@ -438,7 +465,7 @@ func mark_level_cleared(level: Level) -> void:
 		map_current_id = ""
 		act_map_nodes.clear()
 		act_map_act = -1
-		if level.act_number >= 4:
+		if level.act_number >= 4 or (level.act_number == 3 and not can_enter_secret_act()):
 			run_won = true
 		else:
 			current_act = maxi(current_act, level.act_number + 1)

@@ -28,9 +28,10 @@ func _ready() -> void:
 		title_label.modulate = Color(0.95, 0.30, 0.26)
 		summary_label.text = "Your soul sinks back into the abyss at Act %d." % int(stats.get("highest_act", GameStateNode.current_act))
 
+	var hi_act := int(stats.get("highest_act", GameStateNode.current_act))
 	var rows: Array = [
 		["Character", GameStateNode.selected_character_name],
-		["Highest Act", "%d / 4" % int(stats.get("highest_act", GameStateNode.current_act))],
+		["Highest Act", "4 / 3 (Secret Act)" if hi_act >= 4 else ("%d / 3" % hi_act)],
 		["Combats Won", str(int(stats.get("combats_won", 0)))],
 		["Enemies Slain", str(int(stats.get("enemies_slain", 0)))],
 		["Turns Taken", str(int(stats.get("turns_taken", 0)))],

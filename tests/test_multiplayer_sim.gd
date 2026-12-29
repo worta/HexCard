@@ -43,7 +43,7 @@ func _ready() -> void:
 	_test_moral_meter_and_virtue_anti_corruption()
 	_test_pull_across_abyss_and_relic_tweaks()
 	_test_enemy_virtue_strength_and_bonus_range()
-	_test_playstyle_warping_relics()
+	await _test_playstyle_warping_relics()
 	print("=== Result: %d passed, %d failed ===" % [_passed, _failed])
 	get_tree().quit(0 if _failed == 0 else 1)
 
@@ -790,6 +790,190 @@ func _test_playstyle_warping_relics() -> void:
 	_assert(CardLibrary.get_card_by_id(&"bolt") != null, "Bolt resolves via get_card_by_id()")
 	_assert(CardLibrary.get_card_by_id(&"obsession") != null, "Obsession resolves via get_card_by_id()")
 	_assert(CardLibrary.get_card_by_id(&"fleet_step") != null, "Fleet Step resolves via get_card_by_id()")
+
+	# Full end-to-end steal -> hand -> play -> bonus move test for Flame Wave inside a real GameScene
+	GameStateNode.reset_run("Mirror Thief")
+	NetworkManager.is_multiplayer = false
+	var gs_scene := load("res://main_game/game_scene.tscn") as PackedScene
+	var gs_fw := gs_scene.instantiate()
+	add_child(gs_fw)
+	await get_tree().process_frame
+	gs_fw.is_player_turn = true
+	gs_fw.energy = 5
+	# Position player at (-2, 0) and first living enemy at (1, 0) with Flame Wave at front of enemy_hand
+	var target_e: Unit = null
+	for en_fw in gs_fw.enemies:
+		if is_instance_valid(en_fw) and en_fw.hp > 0:
+			target_e = en_fw
+			break
+	_assert(target_e != null, "GameScene spawned at least one enemy for steal-and-play test")
+	if target_e != null:
+		gs_fw.hex_field.unregister_unit(gs_fw.player)
+		gs_fw.hex_field.unregister_unit(target_e)
+		# Clear any other enemies off the line between (-2, 0) and (1, 0)
+		for other_e in gs_fw.enemies:
+			if other_e != target_e and is_instance_valid(other_e) and other_e.hp > 0:
+				gs_fw.hex_field.unregister_unit(other_e)
+				other_e.board_pos = Vector2i(0, 2)
+				gs_fw.hex_field.register_unit(other_e, other_e.board_pos)
+		gs_fw.hex_field.tile_objects.clear()
+		gs_fw.player.board_pos = Vector2i(-2, 0)
+		gs_fw.hex_field.register_unit(gs_fw.player, Vector2i(-2, 0))
+		target_e.max_hp = 40
+		target_e.hp = 40
+		target_e.shield = 0
+		target_e.burn = 0
+		target_e.board_pos = Vector2i(1, 0)
+		gs_fw.hex_field.register_unit(target_e, Vector2i(1, 0))
+		var fw_enemy := CardLibrary.get_card_by_id(&"b_inc_lash")
+		target_e.enemy_hand.push_front(fw_enemy)
+		var allure := CardLibrary.get_card_by_id(&"borrowed_allure")
+		gs_fw.current_hand.append(allure)
+		gs_fw.hand.display_hand(gs_fw.current_hand, gs_fw.energy)
+		# Step 1: Cast Borrowed Allure on enemy to steal Flame Wave, then finish Borrowed Allure's own pending move
+		gs_fw._execute_card_for_actor(gs_fw.player, allure, target_e.board_pos, false, true, gs_fw._build_local_actor_ctx())
+		if gs_fw._pending_move_steps > 0:
+			gs_fw._on_hex_clicked(gs_fw.player.board_pos)
+		var stolen_fw: Card = null
+		for hc in gs_fw.current_hand:
+			if hc != null and hc.get_effective_id() == &"b_inc_lash":
+				stolen_fw = hc
+				break
+		_assert(stolen_fw != null, "Borrowed Allure actually steals Flame Wave into player's current_hand")
+		if stolen_fw != null:
+			var hp_before := target_e.hp
+			var burn_before := target_e.burn
+			var energy_before: int = gs_fw.energy
+			# Step 2 (Phase 1 - Move): Click stolen Flame Wave ([Move(1), Line Damage 11, Line Burn 3])
+			var stolen_ui: CardUI = null
+			for cui in gs_fw.hand.card_uis:
+				if is_instance_valid(cui) and cui.card == stolen_fw:
+					stolen_ui = cui
+					break
+			_assert(stolen_ui != null, "Stolen Flame Wave has a live CardUI in hand")
+			gs_fw._on_card_clicked(stolen_ui, stolen_fw)
+			_assert(gs_fw.valid_target_cells.has(Vector2i(-1, 0)), "Stolen Flame Wave ([Move, Attack]) highlights adjacent move hex first")
+			gs_fw._on_hex_clicked(Vector2i(-1, 0))
+			_assert(gs_fw.player.board_pos == Vector2i(-1, 0), "Phase 1 moves player to (-1, 0)")
+			_assert(gs_fw._pending_followup_card == stolen_fw, "Phase 1 transitions into Phase 2 follow-up aiming for Flame Wave")
+			_assert(gs_fw.valid_target_cells.has(target_e.board_pos), "Phase 2 highlights enemy hex as valid follow-up target from new position")
+			# Step 3 (Phase 2 - Follow-up Attack): Aim at enemy hex
+			gs_fw._on_hex_clicked(target_e.board_pos)
+			_assert(target_e.hp == hp_before - 11, "Phase 2 deals 11 line damage (%d -> %d)" % [hp_before, target_e.hp])
+			_assert(target_e.burn == burn_before + 3, "Phase 2 applies 3 Burn (%d -> %d)" % [burn_before, target_e.burn])
+			_assert(gs_fw.energy == energy_before - stolen_fw.cost, "Two-phase Flame Wave only spends energy once (%d -> %d)" % [energy_before, gs_fw.energy])
+			_assert(gs_fw._pending_followup_card == null, "Follow-up state clears cleanly after Phase 2")
+
+			# Also verify [Attack, Move] order (Skirmish Waltz: [Damage(7, 1), Move(2)]) still attacks first, then moves!
+			gs_fw.hex_field.unregister_unit(target_e)
+			target_e.board_pos = Vector2i(0, 0)
+			gs_fw.hex_field.register_unit(target_e, target_e.board_pos)
+			var waltz := CardLibrary.get_card_by_id(&"skirmish_waltz")
+			gs_fw.current_hand.append(waltz)
+			gs_fw.hand.display_hand(gs_fw.current_hand, gs_fw.energy)
+			var waltz_ui: CardUI = null
+			for cui in gs_fw.hand.card_uis:
+				if is_instance_valid(cui) and cui.card == waltz:
+					waltz_ui = cui
+					break
+			var hp_waltz_before := target_e.hp
+			gs_fw._on_card_clicked(waltz_ui, waltz)
+			_assert(gs_fw.valid_target_cells.has(Vector2i(0, 0)), "Skirmish Waltz ([Attack, Move]) highlights adjacent enemy first")
+			gs_fw._on_hex_clicked(Vector2i(0, 0))
+			_assert(target_e.hp == hp_waltz_before - 7, "Skirmish Waltz deals 7 damage first (%d -> %d)" % [hp_waltz_before, target_e.hp])
+			_assert(gs_fw._pending_move_steps == 2, "Skirmish Waltz grants 2 bonus move steps afterward (got %d)" % gs_fw._pending_move_steps)
+			gs_fw._on_hex_clicked(Vector2i(-2, 0))
+			_assert(gs_fw.player.board_pos == Vector2i(-2, 0) and gs_fw._pending_move_steps == 1, "Player steps 1 hex after Skirmish Waltz")
+			gs_fw._on_hex_clicked(Vector2i(-2, 0))
+			_assert(gs_fw._pending_move_steps == 0, "Clicking hero finishes remaining bonus move steps cleanly")
+
+		# Verify Spark of Dawn triggers on a player's first turn even if co-op partner already incremented turn_number
+		GameStateNode.add_relic(&"spark_of_dawn")
+		gs_fw._local_first_turn_done = false
+		gs_fw.turn_number = 2
+		gs_fw._start_player_turn(false)
+		_assert(gs_fw.energy == gs_fw.max_energy + 2, "Spark of Dawn grants +2 Energy on local first turn even when turn_number == 2 (got %d)" % gs_fw.energy)
+		gs_fw.turn_number = 3
+		gs_fw._start_player_turn(false)
+		_assert(gs_fw.energy == gs_fw.max_energy, "Spark of Dawn does NOT re-trigger on local second turn (got %d)" % gs_fw.energy)
+
+		# Verify Overdue Tribute (-2 next card cost) un-grays discounted cards in Hand UI
+		gs_fw.energy = 1
+		var ot_card := CardLibrary.get_card_by_id(&"overdue_tribute")
+		var heavy_3 := CardLibrary.get_card_by_id(&"rapture_in_motion")
+		var cost_2 := CardLibrary.get_card_by_id(&"crowns_decree")
+		gs_fw.current_hand.clear()
+		gs_fw.current_hand.append(ot_card)
+		gs_fw.current_hand.append(cost_2)
+		gs_fw.current_hand.append(heavy_3)
+		gs_fw.hand.cost_discount = 0
+		gs_fw.hand.display_hand(gs_fw.current_hand, gs_fw.energy, false)
+		# Play Overdue Tribute (costs 1 -> energy becomes 0, next_card_discount becomes 2)
+		gs_fw._execute_card_for_actor(gs_fw.player, ot_card, gs_fw.player.board_pos, false, true, gs_fw._build_local_actor_ctx())
+		_assert(gs_fw.next_card_discount == 2 and gs_fw.energy == 0, "Overdue Tribute sets next_card_discount=2 with 0 energy left")
+		var ui_cost2: CardUI = null
+		var ui_cost3: CardUI = null
+		for cui in gs_fw.hand.card_uis:
+			if is_instance_valid(cui) and cui.card == cost_2:
+				ui_cost2 = cui
+			elif is_instance_valid(cui) and cui.card == heavy_3:
+				ui_cost3 = cui
+		_assert(ui_cost2 != null and ui_cost2.playable, "2-cost card is NOT grayed out at 0 energy with Overdue Tribute (-2) active")
+		_assert(ui_cost3 != null and not ui_cost3.playable, "3-cost card stays grayed out at 0 energy with Overdue Tribute (-2) active")
+
+		# Verify enemy flavor text & right-side inspector pinning (no Intent text, stays visible on empty hover)
+		if target_e.flavor_text == "":
+			target_e.flavor_text = EnemyEncounters.get_flavor_for_name(target_e.unit_name)
+		_assert(target_e.flavor_text != "", "Enemy '%s' has non-empty flavor text" % target_e.unit_name)
+		gs_fw.selected_card = null
+		gs_fw._pending_move_steps = 0
+		gs_fw._pending_followup_card = null
+		gs_fw._on_hex_clicked(target_e.board_pos)
+		_assert(gs_fw._pinned_inspector_unit == target_e and gs_fw.board_inspector_panel.visible, "Clicking enemy without a card pins right-side inspector")
+		var inspector_texts: Array[String] = []
+		for ch in gs_fw.board_inspector_vbox.get_children():
+			if ch is Label:
+				inspector_texts.append((ch as Label).text)
+		var joined_insp := "\n".join(inspector_texts)
+		_assert(not ("Intent:" in joined_insp), "Right-side inspector omits Intent line")
+		_assert(target_e.flavor_text in joined_insp, "Right-side inspector displays enemy flavor text")
+		gs_fw._on_hex_hovered(Vector2i(-1, 1))
+		_assert(gs_fw.board_inspector_panel.visible and gs_fw._pinned_inspector_unit == target_e, "Pinned enemy inspector stays visible when hovering empty hex")
+		gs_fw._on_hex_clicked(Vector2i(-1, 1))
+		_assert(gs_fw._pinned_inspector_unit == null and not gs_fw.board_inspector_panel.visible, "Clicking empty hex unpins and hides inspector")
+
+	# Verify no duplicate encounters across a full run
+	var seen_enc_ids: Dictionary = {}
+	var tracked_used: Array[String] = []
+	var dup_found := false
+	for step_i in range(28):
+		var act_pick := 1 if step_i < 8 else (2 if step_i < 16 else 3)
+		var enc_pick := EnemyEncounters.pick_encounter_for_act(act_pick, tracked_used)
+		var eid := str(enc_pick.get("id", ""))
+		if seen_enc_ids.has(eid):
+			dup_found = true
+			break
+		seen_enc_ids[eid] = true
+		tracked_used.append(eid)
+	_assert(not dup_found and seen_enc_ids.size() == 28, "28 consecutive encounters across Acts 1-3 never repeat (%d unique)" % seen_enc_ids.size())
+
+	# Verify 3 Acts + Secret Act 4 progression
+	GameStateNode.reset_run("Fallen Sovereign")
+	_assert(GameStateNode.levels.size() == 4 and GameStateNode.levels[2].is_boss and GameStateNode.levels[3].level_name == "The True Gate", "Campaign has 3 main acts + Secret Act 4 ('The True Gate')")
+	GameStateNode.active_node_name = "act_finale"
+	GameStateNode.corruption = 0
+	GameStateNode.mark_level_cleared(GameStateNode.levels[2])
+	_assert(GameStateNode.run_won == true, "Clearing Act 3 while On the Balance ends run as victory")
+	GameStateNode.reset_run("Fallen Sovereign")
+	GameStateNode.active_node_name = "act_finale"
+	GameStateNode.corruption = -2
+	GameStateNode.mark_level_cleared(GameStateNode.levels[2])
+	_assert(not GameStateNode.run_won and GameStateNode.current_act == 4, "Clearing Act 3 while Pure unlocks Secret Act 4 instead of ending run")
+	GameStateNode.active_node_name = "act_finale"
+	GameStateNode.mark_level_cleared(GameStateNode.levels[3])
+	_assert(GameStateNode.run_won == true, "Clearing Secret Act 4 completes the run")
+	gs_fw.queue_free()
+	await get_tree().process_frame
 	te.free()
 	tp.free()
 	t_squire.free()

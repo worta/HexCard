@@ -18,6 +18,36 @@ static func _make_enemy_card(
 
 static var _enemy_card_cache: Dictionary = {}
 
+const ENEMY_FLAVOR_TEXTS: Dictionary = {
+	"Whisper Imp": "Born from half-remembered regrets, it chatters at the edge of earshot until nerves fray.",
+	"Cinder Wisp": "A stray spark that refused to die with the last hearth, drifting toward anything still warm.",
+	"Ash Husk": "Hollowed out by centuries of ashfall, it shambles forward only because stopping means crumbling.",
+	"Succubus": "She wears the face of whatever you left behind and waits for you to step within arm's reach.",
+	"Gluttonous Blob": "A swollen tide of tallow and cinder that swallows steel, bone, and embers alike.",
+	"Ember Brute": "Forged in the furnace pits, its fists still glow white-hot from the chains that once bound it.",
+	"Ash Hellhound": "Tracked by the scent of cooling blood, it hunts in lunges that leave scorched pawprints behind.",
+	"Plague Doctor": "Behind its brass beak, every remedy is measured in rot, fever, and slow decay.",
+	"Mirror Wraith": "It only exists in the corner of your eye—and strikes hardest the moment you look away.",
+	"Drowsy Shade": "Where its shadow settles, eyelids grow heavy and every step feels knee-deep in mud.",
+	"Gilded Mimic": "It learned long ago that greed opens more doors than teeth ever could.",
+	"Choir Acolyte": "Its cracked censer still swings to a hymn no living throat remembers.",
+	"Censer Bearer": "Bound to an iron thurible, it summons lesser shades from the smoke of burnt offerings.",
+	"Phantom Siren": "Her voice carries cleanly across broken stone, luring wanderers toward the drop.",
+	"Soul Leech": "Blind and pale, it drinks the heat straight out of a beating pulse.",
+	"Ash Centipede": "Dozen-legged and armored in fused slag, it skitters through coals without slowing.",
+	"Stone Gargoyle": "Carved to guard cathedrals that sank into the pit; it still keeps watch over the rubble.",
+	"Ember Spider": "It spins silk of glowing filament, pinning prey to the floor before the fire catches.",
+	"Scythe Reaper": "An unhurried harvester that measures a life by the length of a single shadow.",
+	"Headless Executioner": "Still gripping its great-axe, it swings by memory for the neck it can no longer see.",
+	"Shackled Prisoner": "Half-broken chains trail from its wrists—each snap of iron makes its next blow fiercer.",
+	"Inquisitor Knight": "Sworn to purge heresy with brand and blade, long after the order itself turned to ash.",
+	"Gilded Golem": "Melt enough stolen coin together and even metal begins to covet what you carry.",
+	"Crimson Duelist": "A duelist who traded every oath for speed, dancing through blades without a scratch.",
+}
+
+static func get_flavor_for_name(enemy_name: String) -> String:
+	return str(ENEMY_FLAVOR_TEXTS.get(enemy_name, ""))
+
 static func find_enemy_card_by_id(card_id: StringName) -> Card:
 	if card_id == &"":
 		return null
@@ -1289,12 +1319,16 @@ static func get_encounter_templates() -> Array[Dictionary]:
 	]
 
 static func pick_encounter_for_act(act_number: int, used_ids: Array[String]) -> Dictionary:
-	var diff := 1 if act_number <= 2 else (2 if act_number <= 4 else 3)
+	var diff := 1 if act_number <= 1 else (2 if act_number == 2 else 3)
 	var scale := 0.80 + float(act_number - 1) * 0.08
 	var pool: Array[Dictionary] = []
 	for t in get_encounter_templates():
 		if diff >= t["min_diff"] and diff <= t["max_diff"] and not (t["id"] in used_ids):
 			pool.append(t)
+	if pool.is_empty():
+		for t in get_encounter_templates():
+			if not (t["id"] in used_ids):
+				pool.append(t)
 	if pool.is_empty():
 		for t in get_encounter_templates():
 			if diff >= t["min_diff"] and diff <= t["max_diff"]:

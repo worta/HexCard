@@ -17,16 +17,17 @@ func get_description() -> String:
 func apply(ctx: EffectContext) -> bool:
 	if ctx.game_scene == null:
 		return false
-	if double_cast:
-		ctx.game_scene.set("double_next_card", true)
-	if energy_discount > 0:
-		var cur := int(ctx.game_scene.get("next_card_discount"))
-		ctx.game_scene.set("next_card_discount", cur + energy_discount)
-	var hl = ctx.game_scene.get("hint_label")
-	if hl != null and ctx.is_local_caster():
+	if ctx.is_local_caster():
 		if double_cast:
-			hl.text = "Mirror of Excess ready: your next card casts TWICE!"
-		elif energy_discount > 0:
-			hl.text = "Next card this turn costs %d less Energy!" % int(ctx.game_scene.get("next_card_discount"))
+			ctx.game_scene.set("double_next_card", true)
+		if energy_discount > 0:
+			var cur := int(ctx.game_scene.get("next_card_discount"))
+			ctx.game_scene.set("next_card_discount", cur + energy_discount)
+		var hl = ctx.game_scene.get("hint_label")
+		if hl != null:
+			if double_cast:
+				hl.text = "Mirror of Excess ready: your next card casts TWICE!"
+			elif energy_discount > 0:
+				hl.text = "Next card this turn costs %d less Energy!" % int(ctx.game_scene.get("next_card_discount"))
 	ctx.add_log("Next card modifier applied (double=%s, discount=%d)" % [str(double_cast), energy_discount])
 	return true
