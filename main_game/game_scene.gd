@@ -3233,11 +3233,13 @@ func _refresh_relics_bar() -> void:
 	for rid in GameStateNode.relics:
 		var rel = _RelicLib.get_relic_by_id(rid)
 		if rel != null:
-			relics_bar.add_child(_make_status_pill(rel.glyph + " " + rel.name.split(" ")[0], rel.color, "%s (%s): %s" % [rel.name, rel.rarity, rel.description]))
+			var r_tex: Texture2D = rel.get_icon() if rel.has_method("get_icon") else null
+			relics_bar.add_child(_make_status_pill(rel.name.split(" ")[0] if r_tex != null else (rel.glyph + " " + rel.name.split(" ")[0]), rel.color, "%s (%s): %s" % [rel.name, rel.rarity, rel.description], r_tex))
 	for vid in GameStateNode.virtues:
 		var v = _RelicLib.get_relic_by_id(vid)
 		if v != null:
-			relics_bar.add_child(_make_status_pill(v.glyph + " " + v.name, Color(0.95, 0.85, 0.88), "VIRTUE — %s: %s" % [v.name, v.description]))
+			var v_tex: Texture2D = v.get_icon() if v.has_method("get_icon") else null
+			relics_bar.add_child(_make_status_pill(v.name if v_tex != null else (v.glyph + " " + v.name), Color(0.95, 0.85, 0.88), "VIRTUE — %s: %s" % [v.name, v.description], v_tex))
 
 func _attach_opaque_tooltip(ctrl: Control, tip: String) -> void:
 	if ctrl == null:
@@ -3317,7 +3319,7 @@ func _hide_opaque_tooltip() -> void:
 		_custom_tooltip_layer.queue_free()
 	_custom_tooltip_layer = null
 
-func _make_status_pill(label_text: String, col: Color, tip: String) -> PanelContainer:
+func _make_status_pill(label_text: String, col: Color, tip: String, icon_tex: Texture2D = null) -> PanelContainer:
 	var pill := PanelContainer.new()
 	_attach_opaque_tooltip(pill, tip)
 	var st := StyleBoxFlat.new()
@@ -3336,12 +3338,24 @@ func _make_status_pill(label_text: String, col: Color, tip: String) -> PanelCont
 	st.content_margin_top = 2
 	st.content_margin_bottom = 2
 	pill.add_theme_stylebox_override("panel", st)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 5)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.add_child(hb)
+	if icon_tex != null:
+		var ic := TextureRect.new()
+		ic.texture = icon_tex
+		ic.custom_minimum_size = Vector2(18, 18)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(ic)
 	var lbl := Label.new()
 	lbl.text = label_text
 	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.modulate = col.lightened(0.32)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pill.add_child(lbl)
+	hb.add_child(lbl)
 	return pill
 
 func _refresh_player_status_bar() -> void:

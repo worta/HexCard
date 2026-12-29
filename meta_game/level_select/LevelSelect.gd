@@ -1175,8 +1175,33 @@ func _open_shop_overlay(node_id: String) -> void:
 
 	var top_bar := HBoxContainer.new()
 	top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	top_bar.add_theme_constant_override("separation", 24)
+	top_bar.add_theme_constant_override("separation", 18)
 	vb.add_child(top_bar)
+
+	if ResourceLoader.exists("res://assets/ui/icons/soul_merchant.png"):
+		var merch_frame := PanelContainer.new()
+		var mf_st := StyleBoxFlat.new()
+		mf_st.bg_color = Color(0.08, 0.05, 0.10, 0.94)
+		mf_st.border_color = Color(0.92, 0.74, 0.28, 0.85)
+		mf_st.set_border_width_all(2)
+		mf_st.set_corner_radius_all(8)
+		mf_st.set_content_margin_all(4)
+		merch_frame.add_theme_stylebox_override("panel", mf_st)
+		var merch_tex := TextureRect.new()
+		merch_tex.texture = ResourceLoader.load("res://assets/ui/icons/soul_merchant.png") as Texture2D
+		merch_tex.custom_minimum_size = Vector2(52, 52)
+		merch_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		merch_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		merch_frame.add_child(merch_tex)
+		top_bar.add_child(merch_frame)
+
+	if ResourceLoader.exists("res://assets/ui/icons/relic_greed.png"):
+		var coin_tex := TextureRect.new()
+		coin_tex.texture = ResourceLoader.load("res://assets/ui/icons/relic_greed.png") as Texture2D
+		coin_tex.custom_minimum_size = Vector2(28, 28)
+		coin_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		coin_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		top_bar.add_child(coin_tex)
 
 	var title := Label.new()
 	title.theme_type_variation = &"HeaderLabel"
@@ -1380,11 +1405,26 @@ func _open_shop_overlay(node_id: String) -> void:
 			rvb.add_theme_constant_override("separation", 8)
 			rel_card.add_child(rvb)
 
+			var r_hdr_row := HBoxContainer.new()
+			r_hdr_row.add_theme_constant_override("separation", 10)
+			rvb.add_child(r_hdr_row)
+
+			var r_icon_tex: Texture2D = sr.get_icon() if sr.has_method("get_icon") else null
+			if r_icon_tex != null:
+				var r_icon := TextureRect.new()
+				r_icon.texture = r_icon_tex
+				r_icon.custom_minimum_size = Vector2(36, 36)
+				r_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				r_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				r_hdr_row.add_child(r_icon)
+
 			var r_top := Label.new()
-			r_top.text = "%s  %s  [%s]" % [sr.glyph, sr.name, sr.rarity]
+			r_top.text = "%s  [%s]" % [sr.name, sr.rarity]
+			r_top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			r_top.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			r_top.add_theme_font_size_override("font_size", 17)
 			r_top.modulate = sr.color.lightened(0.25)
-			rvb.add_child(r_top)
+			r_hdr_row.add_child(r_top)
 
 			var r_desc := Label.new()
 			r_desc.text = sr.description
