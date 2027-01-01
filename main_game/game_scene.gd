@@ -123,6 +123,8 @@ var _intent_row_panels: Dictionary = {} # Unit -> PanelContainer
 var board_inspector_panel: PanelContainer
 var board_inspector_vbox: VBoxContainer
 var _pinned_inspector_unit: Unit = null
+var _combat_music_variant: int = 1
+var _low_hp_music_active: bool = false
 var _pending_move_steps: int = 0
 var _pending_move_card: Card = null
 var _pending_move_use_alt: bool = false
@@ -139,6 +141,15 @@ func _ready():
 
 	sfx = SfxPlayer.new()
 	add_child(sfx)
+	_combat_music_variant = randi_range(1, 3)
+	_low_hp_music_active = false
+	if DisplayServer.get_name() != "headless":
+		var is_boss_fight := (level != null and level.is_boss) or GameStateNode.active_node_name == "act_finale"
+		if is_boss_fight:
+			sfx.play_music(_get_boss_music_path())
+		else:
+			_low_hp_music_active = is_instance_valid(player) and (float(player.hp) / float(maxi(1, player.max_hp)) <= 0.35)
+			sfx.play_music(_get_combat_music_path(_combat_music_variant, _low_hp_music_active))
 	vfx = CardVfx.new()
 	vfx.z_index = 40
 	add_child(vfx)
@@ -3636,6 +3647,8 @@ func _on_unit_fled(unit: Unit) -> void:
 
 func _trigger_victory_sequence() -> void:
 	combat_over = true
+	if sfx != null:
+		sfx.fade_music(-24.0, 1.0)
 	if end_turn_btn != null:
 		end_turn_btn.disabled = true
 	_clear_selection()
@@ -3733,6 +3746,39 @@ func _refresh_hud() -> void:
 		discard_pile_widget.update_state(discard_pile.size(), p_col, v_col, char_tex, top_disc, "Deck: %d" % GameStateNode.deck.size())
 	_refresh_turn_order_bar()
 	_refresh_board_inspector_if_pinned()
+	_update_dynamic_combat_music()
+
+func _get_boss_music_path() -> String:
+	var sin_t: int = level.sin_type if level != null else -1
+	match sin_t:
+		Card.Sin.LUST: return "res://assets/music/boss_lust.mp3"
+		Card.Sin.GLUTTONY: return "res://assets/music/boss_gluttony.mp3"
+		Card.Sin.WRATH: return "res://assets/music/boss_wrath.mp3"
+		Card.Sin.ENVY: return "res://assets/music/boss_envy.mp3"
+		Card.Sin.GREED: return "res://assets/music/boss_greed.mp3"
+		Card.Sin.SLOTH: return "res://assets/music/boss_sloth.mp3"
+		Card.Sin.PRIDE: return "res://assets/music/boss_pride.mp3"
+		_: return "res://assets/music/boss_theme.mp3"
+
+func _get_combat_music_path(variant: int, low_hp: bool) -> String:
+	var v := clampi(variant, 1, 3)
+	if low_hp:
+		return "res://assets/music/combat_low_%d.mp3" % v
+	return "res://assets/music/combat_theme.mp3" if v == 1 else ("res://assets/music/combat_theme_%d.mp3" % v)
+
+func _update_dynamic_combat_music() -> void:
+	if sfx == null or combat_over or DisplayServer.get_name() == "headless":
+		return
+	var is_boss_fight := (level != null and level.is_boss) or GameStateNode.active_node_name == "act_finale"
+	if is_boss_fight or not is_instance_valid(player) or player.hp <= 0:
+		return
+	var hp_ratio := float(player.hp) / float(maxi(1, player.max_hp))
+	if not _low_hp_music_active and hp_ratio <= 0.35:
+		_low_hp_music_active = true
+		sfx.play_music(_get_combat_music_path(_combat_music_variant, true))
+	elif _low_hp_music_active and hp_ratio >= 0.45:
+		_low_hp_music_active = false
+		sfx.play_music(_get_combat_music_path(_combat_music_variant, false))
 	_refresh_powers_bar()
 	_refresh_relics_bar()
 	_refresh_player_status_bar()
@@ -4890,6 +4936,8 @@ func _open_loom_discard_picker() -> void:
 		row.add_child(cui)
 
 func _show_defeat_overlay() -> void:
+	if sfx != null:
+		sfx.fade_music(-28.0, 1.0)
 	end_turn_btn.disabled = true
 	var vbox := _create_overlay()
 

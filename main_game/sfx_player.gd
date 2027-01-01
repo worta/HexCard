@@ -8,6 +8,7 @@ const PROCEDURAL_COMBAT_KEYS: Array[String] = ["hit", "heavy_hit", "crit", "spel
 const MIN_KEY_COOLDOWN_MS: int = 75
 
 var _player_pool: Array[AudioStreamPlayer] = []
+var _music_player: AudioStreamPlayer = null
 var _streams: Dictionary = {}
 var _last_play_ms: Dictionary = {}
 
@@ -17,6 +18,9 @@ func _ready() -> void:
 		p.volume_db = -8.0
 		add_child(p)
 		_player_pool.append(p)
+	_music_player = AudioStreamPlayer.new()
+	_music_player.volume_db = -14.0
+	add_child(_music_player)
 	_build_streams()
 	_load_external_overrides()
 
@@ -76,6 +80,41 @@ func play(key: String, pitch_jitter: float = 0.05) -> void:
 	_player_pool[0].stream = stream
 	_player_pool[0].pitch_scale = pitch
 	_player_pool[0].play()
+
+func play_music(path: String, target_db: float = -14.0) -> void:
+	if _music_player == null or not ResourceLoader.exists(path):
+		return
+	var res := load(path)
+	if not (res is AudioStream):
+		return
+	var stream := res as AudioStream
+	if stream is AudioStreamMP3:
+		(stream as AudioStreamMP3).loop = true
+	elif stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	if _music_player.stream == stream and _music_player.playing:
+		return
+	_music_player.stream = stream
+	_music_player.volume_db = -34.0
+	_music_player.play()
+	if DisplayServer.get_name() != "headless" and is_inside_tree():
+		var tw := create_tween()
+		tw.tween_property(_music_player, "volume_db", target_db, 1.2)
+	else:
+		_music_player.volume_db = target_db
+
+func fade_music(target_db: float = -26.0, duration: float = 0.8) -> void:
+	if _music_player == null or not _music_player.playing:
+		return
+	if DisplayServer.get_name() != "headless" and is_inside_tree():
+		var tw := create_tween()
+		tw.tween_property(_music_player, "volume_db", target_db, duration)
+	else:
+		_music_player.volume_db = target_db
+
+func stop_music() -> void:
+	if _music_player != null:
+		_music_player.stop()
 
 func _make_tone(start_hz: float, end_hz: float, duration: float, gain: float, add_noise: bool) -> AudioStreamWAV:
 	var n := int(SAMPLE_RATE * duration)

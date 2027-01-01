@@ -9,51 +9,87 @@ const DeckPileWidget := preload("res://main_game/gui_elements/deck_pile_widget.g
 
 var _passed: int = 0
 var _failed: int = 0
+var _verbose: bool = false
+var _suite_timings: Array[Dictionary] = []
 
 func _ready() -> void:
-	print("=== HexCard Multiplayer Simulation Suite ===")
-	_test_character_roster_and_sprites()
-	_test_apostate_multi_peer_isolation()
-	_test_stolen_enemy_cards_in_card_library()
-	_test_multiplayer_only_cards_filtering()
-	_test_venial_sin_draft_filtering()
-	_test_peer_hp_sync_storage()
-	_test_encounter_pool_integrity()
-	_test_shackled_prisoner_exhaust_and_unleash()
-	_test_boss_scaling_flags()
-	_test_steal_and_add_card_local_caster_guard()
-	_test_hex_neighbors_and_enemy_summon()
-	_test_carved_map_connectivity()
-	_test_cracking_hex_crumble_rules()
-	_test_boss_aoe_and_lifesteal()
-	_test_github_updater_semver()
-	_test_tainted_pride_alt_disabled()
-	_test_three_energy_sin_cards()
-	_test_dominant_sin_and_active_turn_highlight()
-	_test_turn_order_tutorial_math()
-	_test_enemy_card_range_description()
-	_test_deck_sin_scaling_cards()
-	_test_enemy_ai_pathing_modes()
-	_test_wrath_low_hp_cards()
-	_test_boss_repeat_fight_snapshot()
-	_test_ally_shield_survives_turn_start()
-	_test_enemy_range_preview_preserves_move_highlights()
-	_test_deck_pile_widget_and_turn_order()
-	_test_thorns_decay_on_hp_damage()
-	_test_moral_meter_and_virtue_anti_corruption()
-	_test_pull_across_abyss_and_relic_tweaks()
-	_test_enemy_virtue_strength_and_bonus_range()
-	await _test_playstyle_warping_relics()
-	print("=== Result: %d passed, %d failed ===" % [_passed, _failed])
+	_verbose = "--verbose" in OS.get_cmdline_user_args()
+	var t_total_start := Time.get_ticks_msec()
+	print("=== HexCard Comprehensive Test Suite ===")
+	_run_suite("character_roster_and_sprites", _test_character_roster_and_sprites)
+	_run_suite("apostate_multi_peer_isolation", _test_apostate_multi_peer_isolation)
+	_run_suite("stolen_enemy_cards_in_card_library", _test_stolen_enemy_cards_in_card_library)
+	_run_suite("multiplayer_only_cards_filtering", _test_multiplayer_only_cards_filtering)
+	_run_suite("venial_sin_draft_filtering", _test_venial_sin_draft_filtering)
+	_run_suite("peer_hp_sync_storage", _test_peer_hp_sync_storage)
+	_run_suite("encounter_pool_integrity", _test_encounter_pool_integrity)
+	_run_suite("shackled_prisoner_exhaust_and_unleash", _test_shackled_prisoner_exhaust_and_unleash)
+	_run_suite("boss_scaling_flags", _test_boss_scaling_flags)
+	_run_suite("steal_and_add_card_local_caster_guard", _test_steal_and_add_card_local_caster_guard)
+	_run_suite("hex_neighbors_and_enemy_summon", _test_hex_neighbors_and_enemy_summon)
+	_run_suite("carved_map_connectivity", _test_carved_map_connectivity)
+	_run_suite("cracking_hex_crumble_rules", _test_cracking_hex_crumble_rules)
+	_run_suite("boss_aoe_and_lifesteal", _test_boss_aoe_and_lifesteal)
+	_run_suite("github_updater_semver", _test_github_updater_semver)
+	_run_suite("tainted_pride_alt_disabled", _test_tainted_pride_alt_disabled)
+	_run_suite("three_energy_sin_cards", _test_three_energy_sin_cards)
+	_run_suite("dominant_sin_and_active_turn_highlight", _test_dominant_sin_and_active_turn_highlight)
+	_run_suite("turn_order_tutorial_math", _test_turn_order_tutorial_math)
+	_run_suite("enemy_card_range_description", _test_enemy_card_range_description)
+	_run_suite("deck_sin_scaling_cards", _test_deck_sin_scaling_cards)
+	_run_suite("enemy_ai_pathing_modes", _test_enemy_ai_pathing_modes)
+	_run_suite("wrath_low_hp_cards", _test_wrath_low_hp_cards)
+	_run_suite("boss_repeat_fight_snapshot", _test_boss_repeat_fight_snapshot)
+	_run_suite("ally_shield_survives_turn_start", _test_ally_shield_survives_turn_start)
+	_run_suite("enemy_range_preview_preserves_move_highlights", _test_enemy_range_preview_preserves_move_highlights)
+	_run_suite("deck_pile_widget_and_turn_order", _test_deck_pile_widget_and_turn_order)
+	_run_suite("thorns_decay_on_hp_damage", _test_thorns_decay_on_hp_damage)
+	_run_suite("moral_meter_and_virtue_anti_corruption", _test_moral_meter_and_virtue_anti_corruption)
+	_run_suite("pull_across_abyss_and_relic_tweaks", _test_pull_across_abyss_and_relic_tweaks)
+	_run_suite("enemy_virtue_strength_and_bonus_range", _test_enemy_virtue_strength_and_bonus_range)
+	await _run_suite_async("playstyle_relics_and_gamescene_e2e", _test_playstyle_warping_relics)
+	_run_suite("all_cards_relics_and_events_integrity", _test_all_cards_relics_and_events_integrity)
+	_run_suite("combat_status_edge_cases", _test_combat_status_edge_cases)
+	_run_suite("save_manager_roundtrip", _test_save_manager_roundtrip)
+	var total_ms := Time.get_ticks_msec() - t_total_start
+	_suite_timings.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["ms"]) > int(b["ms"]))
+	var top_parts: Array[String] = []
+	for i in range(mini(5, _suite_timings.size())):
+		top_parts.append("%s=%dms" % [_suite_timings[i]["name"], int(_suite_timings[i]["ms"])])
+	print("Slowest suites: %s" % ", ".join(top_parts))
+	print("=== Result: %d passed, %d failed in %d ms ===" % [_passed, _failed, total_ms])
 	get_tree().quit(0 if _failed == 0 else 1)
+
+func _run_suite(suite_name: String, fn: Callable) -> void:
+	var p0 := _passed
+	var f0 := _failed
+	var t0 := Time.get_ticks_msec()
+	fn.call()
+	var dt := Time.get_ticks_msec() - t0
+	_suite_timings.append({"name": suite_name, "ms": dt})
+	var dp := _passed - p0
+	var df := _failed - f0
+	print("  [%s] %-46s %3d asserts (%d ms)" % ["PASS" if df == 0 else "FAIL", suite_name, dp + df, dt])
+
+func _run_suite_async(suite_name: String, fn: Callable) -> void:
+	var p0 := _passed
+	var f0 := _failed
+	var t0 := Time.get_ticks_msec()
+	await fn.call()
+	var dt := Time.get_ticks_msec() - t0
+	_suite_timings.append({"name": suite_name, "ms": dt})
+	var dp := _passed - p0
+	var df := _failed - f0
+	print("  [%s] %-46s %3d asserts (%d ms)" % ["PASS" if df == 0 else "FAIL", suite_name, dp + df, dt])
 
 func _assert(cond: bool, msg: String) -> void:
 	if cond:
 		_passed += 1
-		print("  [PASS] %s" % msg)
+		if _verbose:
+			print("    [PASS] %s" % msg)
 	else:
 		_failed += 1
-		printerr("  [FAIL] %s" % msg)
+		printerr("    [FAIL] %s" % msg)
 
 func _test_character_roster_and_sprites() -> void:
 	var classes := ["Velvet Dancer", "Hollow Maw", "Cinder Zealot", "Mirror Thief", "Gilded Broker", "Iron Sleeper", "Fallen Sovereign", "Apostate"]
@@ -971,6 +1007,23 @@ func _test_playstyle_warping_relics() -> void:
 		var b_all := b_ok and b_anim._sprite_node.sprite_frames.has_animation("walk") and b_anim._sprite_node.sprite_frames.has_animation("attack") and b_anim._sprite_node.sprite_frames.has_animation("signature") and b_anim._sprite_node.sprite_frames.has_animation("hit")
 		_assert(b_all, "Boss animated strips (walk/attack/signature/hit) loaded for %s" % b_name)
 		b_anim.free()
+	for m_path in [
+		"res://assets/music/combat_theme.mp3",
+		"res://assets/music/combat_theme_2.mp3",
+		"res://assets/music/combat_theme_3.mp3",
+		"res://assets/music/combat_low_1.mp3",
+		"res://assets/music/combat_low_2.mp3",
+		"res://assets/music/combat_low_3.mp3",
+		"res://assets/music/boss_theme.mp3",
+		"res://assets/music/boss_lust.mp3",
+		"res://assets/music/boss_gluttony.mp3",
+		"res://assets/music/boss_wrath.mp3",
+		"res://assets/music/boss_envy.mp3",
+		"res://assets/music/boss_greed.mp3",
+		"res://assets/music/boss_sloth.mp3",
+		"res://assets/music/boss_pride.mp3",
+	]:
+		_assert(ResourceLoader.exists(m_path) and load(m_path) is AudioStream, "Music track loads as AudioStream: %s" % m_path.get_file())
 
 	# Verify no duplicate encounters across a full run
 	var seen_enc_ids: Dictionary = {}
@@ -1010,4 +1063,139 @@ func _test_playstyle_warping_relics() -> void:
 	t_paladin.free()
 	t_martyr.free()
 	hf_tt.free()
+	GameStateNode.reset_run("Cinder Zealot")
+
+func _test_all_cards_relics_and_events_integrity() -> void:
+	# Every draftable/builtin/event card has unique ID, valid cost, description, and O(1) lookup
+	var seen_card_ids: Dictionary = {}
+	var bad_cards: Array[String] = []
+	var all_cards: Array[Card] = CardLibrary.get_all_cards()
+	all_cards.append_array(CardLibrary.get_event_cards())
+	for c in all_cards:
+		if c == null:
+			bad_cards.append("null")
+			continue
+		var cid := c.get_effective_id()
+		if cid == &"" or seen_card_ids.has(cid) or c.name.strip_edges() == "" or c.cost < 0:
+			bad_cards.append("%s (%s)" % [c.name, String(cid)])
+		seen_card_ids[cid] = true
+		if CardLibrary.get_card_by_id(cid) == null:
+			bad_cards.append("unresolvable:%s" % String(cid))
+	_assert(bad_cards.is_empty(), "All %d player/event cards have unique IDs, valid costs, and resolve via get_card_by_id() (bad=%s)" % [all_cards.size(), str(bad_cards)])
+
+	# Every enemy & boss card resolves via CardLibrary.get_card_by_id() for multiplayer stealing
+	var bad_enemy_cards: Array[String] = []
+	for t in EnemyEncounters.get_encounter_templates():
+		for cfg in t["build"].call(1.0):
+			for ec in cfg.get("deck_cards", []):
+				if ec is Card and CardLibrary.get_card_by_id((ec as Card).get_effective_id()) == null:
+					bad_enemy_cards.append(String((ec as Card).get_effective_id()))
+	for s in [Card.Sin.LUST, Card.Sin.GLUTTONY, Card.Sin.WRATH, Card.Sin.ENVY, Card.Sin.GREED, Card.Sin.SLOTH, Card.Sin.PRIDE]:
+		for bcfg in EnemyEncounters.get_bosses_for_sin(s, Vector2i.ZERO, 1.0):
+			for ec in bcfg.get("deck_cards", []):
+				if ec is Card and CardLibrary.get_card_by_id((ec as Card).get_effective_id()) == null:
+					bad_enemy_cards.append(String((ec as Card).get_effective_id()))
+	_assert(bad_enemy_cards.is_empty(), "Every enemy & boss card resolves via CardLibrary.get_card_by_id() (missing=%s)" % str(bad_enemy_cards))
+
+	# Every relic & virtue has unique ID, name, and description
+	var seen_rel: Dictionary = {}
+	var bad_rel: Array[String] = []
+	var all_rel: Array = RelicLibrary.get_all_relics()
+	all_rel.append_array(RelicLibrary.get_all_virtues())
+	for r in all_rel:
+		if r == null or r.id == &"" or seen_rel.has(r.id) or str(r.name).strip_edges() == "" or str(r.description).strip_edges() == "":
+			bad_rel.append(str(r.id) if r != null else "null")
+		else:
+			seen_rel[r.id] = true
+	_assert(bad_rel.is_empty() and seen_rel.size() >= 25, "All %d relics & virtues have unique IDs and metadata (bad=%s)" % [seen_rel.size(), str(bad_rel)])
+
+	# Every event has unique ID, title, text, choices, and pick_event_for_act avoids repeats
+	var seen_ev: Dictionary = {}
+	var bad_ev: Array[String] = []
+	for ev in EventLibrary.get_all_events():
+		var eid := StringName(str(ev.get("id", "")))
+		var choices: Array = ev.get("choices", [])
+		if eid == &"" or seen_ev.has(eid) or str(ev.get("title", "")).strip_edges() == "" or choices.is_empty():
+			bad_ev.append(String(eid))
+		seen_ev[eid] = true
+	_assert(bad_ev.is_empty() and seen_ev.size() >= 10, "All %d events have unique IDs, titles, and choices (bad=%s)" % [seen_ev.size(), str(bad_ev)])
+	var used_evs: Array[StringName] = []
+	var ev_dup := false
+	for _i in range(mini(10, seen_ev.size())):
+		var picked := EventLibrary.pick_event_for_act(1, used_evs)
+		var pid := StringName(str(picked.get("id", "")))
+		if pid in used_evs:
+			ev_dup = true
+			break
+		used_evs.append(pid)
+	_assert(not ev_dup, "EventLibrary.pick_event_for_act() avoids repeating used_event_ids")
+
+func _test_combat_status_edge_cases() -> void:
+	var hf := HexField.new()
+	hf.generate_board(2)
+	var u := Unit.new()
+	u.is_player = false
+	u.max_hp = 50
+	u.hp = 50
+	u.shield = 6
+	u.temp_hp = 5
+	u.board = hf
+	u.board_pos = Vector2i(0, 0)
+	hf.register_unit(u, u.board_pos)
+	# Shield (6) -> Temp HP (5) -> HP (50) on 15 dmg => shield=0, temp_hp=0, hp=46
+	u.take_damage(15)
+	_assert(u.shield == 0 and u.temp_hp == 0 and u.hp == 46, "Damage absorbs Shield -> Temp HP -> HP (hp=%d)" % u.hp)
+	# Vulnerable (+50% dmg): 10 -> 15 dmg (46 -> 31)
+	u.vulnerable = 2
+	u.take_damage(10)
+	_assert(u.hp == 31, "Vulnerable increases incoming damage by +50%% (46 -> %d)" % u.hp)
+	u.tick_turn_statuses()
+	_assert(u.vulnerable == 1, "Vulnerable decays by 1 on turn tick (got %d)" % u.vulnerable)
+	# Burn ticks self for burn (4) and adjacent unit for floor(burn * 0.5) = 2, then decays to 3
+	u.vulnerable = 0
+	var adj := Unit.new()
+	adj.is_player = false
+	adj.max_hp = 30
+	adj.hp = 30
+	adj.board = hf
+	adj.board_pos = Vector2i(1, 0)
+	hf.register_unit(adj, adj.board_pos)
+	u.burn = 4
+	u.tick_burn()
+	_assert(u.hp == 27 and adj.hp == 28 and u.burn == 3, "Burn deals 4 self, 2 splash to adjacent, decays to 3 (u=%d, adj=%d, burn=%d)" % [u.hp, adj.hp, u.burn])
+	adj.free()
+	u.free()
+	hf.free()
+
+func _test_save_manager_roundtrip() -> void:
+	# Preserve any real user save file before testing SP save/load round-trip
+	var save_path := SaveManager._save_path(false)
+	var had_prev := FileAccess.file_exists(save_path)
+	var prev_bytes := FileAccess.get_file_as_bytes(save_path) if had_prev else PackedByteArray()
+	GameStateNode.reset_run("Apostate")
+	GameStateNode.current_act = 2
+	GameStateNode.current_hp = 33
+	GameStateNode.souls = 77
+	GameStateNode.corruption = -2
+	GameStateNode.add_relic(&"spark_of_dawn")
+	GameStateNode.add_virtue(&"virtue_patience")
+	GameStateNode.used_encounter_ids = ["A", "B", "C"]
+	GameStateNode.used_event_ids = [&"ev_test_1"]
+	GameStateNode.story_flags["test_flag"] = true
+	var saved := SaveManager.save_run(false)
+	_assert(saved, "SaveManager.save_run(false) succeeds")
+	GameStateNode.reset_run("Cinder Zealot")
+	var loaded := SaveManager.load_run(false)
+	_assert(loaded, "SaveManager.load_run(false) succeeds")
+	_assert(GameStateNode.selected_character_name == "Apostate" and GameStateNode.current_act == 2 and GameStateNode.current_hp == 33 and GameStateNode.souls == 77, "Save round-trip preserves character, act, HP, and souls")
+	_assert(GameStateNode.has_relic(&"spark_of_dawn") and GameStateNode.has_virtue(&"virtue_patience"), "Save round-trip preserves relics and virtues")
+	_assert(GameStateNode.used_encounter_ids.size() == 3 and "B" in GameStateNode.used_encounter_ids and bool(GameStateNode.story_flags.get("test_flag", false)), "Save round-trip preserves used_encounter_ids and story_flags")
+	# Restore previous save state cleanly
+	if had_prev:
+		var wf := FileAccess.open(save_path, FileAccess.WRITE)
+		if wf != null:
+			wf.store_buffer(prev_bytes)
+			wf.close()
+	else:
+		SaveManager.delete_save(false)
 	GameStateNode.reset_run("Cinder Zealot")

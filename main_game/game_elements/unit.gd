@@ -55,6 +55,7 @@ var hexes_moved_this_turn: int = 0
 const ENEMY_HAND_SIZE: int = 2
 
 const UNIT_SHADER_PATH := "res://main_game/shaders/unit_token.gdshader"
+static var _sprite_bounds_cache: Dictionary = {} # slug -> Vector2i(min_y, max_y)
 
 var turn_order_value: int = 0
 var last_turn_seq: int = 0
@@ -220,19 +221,23 @@ func _try_load_sprite_sheet(slug: String) -> bool:
 	_sprite_node.sprite_frames = sf
 	_sprite_node.material = _shader_mat
 	_sprite_node.z_index = 2
-	# Measure the ACTUAL visible character bounds inside the first frame!
+	# Measure the ACTUAL visible character bounds inside the first frame (cached via native C++ get_used_rect)
 	var fw := fw_override if fw_override > 0 else int(float(w) / float(maxi(1, int(round(float(w) / float(h))))))
 	var char_min_y := h
 	var char_max_y := 0
-	var img := tex.get_image()
-	if img != null:
-		for y in range(h):
-			for x in range(mini(fw, img.get_width())):
-				if img.get_pixel(x, y).a > 0.08:
-					if y < char_min_y:
-						char_min_y = y
-					if y > char_max_y:
-						char_max_y = y
+	if _sprite_bounds_cache.has(slug):
+		var cached_b: Vector2i = _sprite_bounds_cache[slug]
+		char_min_y = cached_b.x
+		char_max_y = cached_b.y
+	else:
+		var img := tex.get_image()
+		if img != null:
+			var frame_img := img.get_region(Rect2i(0, 0, mini(fw, img.get_width()), h))
+			var used := frame_img.get_used_rect()
+			if used.size.y > 0:
+				char_min_y = used.position.y
+				char_max_y = used.position.y + used.size.y - 1
+		_sprite_bounds_cache[slug] = Vector2i(char_min_y, char_max_y)
 	var char_h := maxi(16, (char_max_y - char_min_y + 1) if char_max_y >= char_min_y else int(h * 0.35))
 	var char_center_y := float(char_min_y + char_max_y) * 0.5 if char_max_y >= char_min_y else float(h) * 0.5
 	var desired_h := 128.0 if is_large_boss() else (88.0 if is_player else (94.0 if enemy_tier == EnemyTier.ELITE else 80.0))

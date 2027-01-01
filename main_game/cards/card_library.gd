@@ -469,6 +469,13 @@ static func get_event_cards() -> Array[Card]:
 		_make_event_card("Firstborn Flame", 1, [Card.Sin.WRATH, Card.Sin.PRIDE], [Fx.damage(14, 2, 0, TargetType.AreaType.RADIUS, 2), Fx.burn(5, 2, TargetType.AreaType.RADIUS, 2), Fx.strength(2)], "Before the Seven fell, this burned white.", &"ev_firstborn_flame", 0, true),
 	]
 
+static var _card_id_cache: Dictionary = {}
+static var _card_cache_mod_count: int = -1
+
+static func invalidate_card_cache() -> void:
+	_card_id_cache.clear()
+	_card_cache_mod_count = -1
+
 static func get_card_by_id(card_id: StringName) -> Card:
 	if card_id == &"":
 		return null
@@ -476,12 +483,19 @@ static func get_card_by_id(card_id: StringName) -> Card:
 		var fs := make_card("Fleet Step", 0, [Card.Sin.LUST], [Fx.move(1)], "Born of momentum.", "Common", &"fleet_step", 0)
 		fs.exhaust = true
 		return fs
-	for c in get_all_cards():
-		if c.get_effective_id() == card_id:
-			return c.duplicate(true) as Card
-	for ec in get_event_cards():
-		if ec.get_effective_id() == card_id:
-			return ec.duplicate(true) as Card
+	var mod_count := _get_mod_cards().size()
+	if _card_id_cache.is_empty() or _card_cache_mod_count != mod_count:
+		_card_id_cache.clear()
+		_card_cache_mod_count = mod_count
+		for c in get_all_cards():
+			if c != null:
+				_card_id_cache[c.get_effective_id()] = c
+		for ec in get_event_cards():
+			if ec != null:
+				_card_id_cache[ec.get_effective_id()] = ec
+	var cached: Card = _card_id_cache.get(card_id, null)
+	if cached != null:
+		return cached.duplicate(true) as Card
 	# Also resolve stolen enemy cards without exposing them to drafts/shops
 	return EnemyEncounters.find_enemy_card_by_id(card_id)
 
