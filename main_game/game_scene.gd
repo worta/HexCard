@@ -4431,6 +4431,12 @@ func _execute_enemy_card_action(enemy: Unit, card: Card, target_player: Player, 
 	var prev_hp := target_player.hp if is_instance_valid(target_player) else 0
 	var prev_shield := target_player.shield if is_instance_valid(target_player) else 0
 	var prev_thorns := target_player.thorns if is_instance_valid(target_player) else 0
+	if is_instance_valid(target_player):
+		enemy.face_world_pos(target_player.position)
+	if ("Signature" in card.tags) and enemy.has_anim("signature"):
+		enemy.play_anim("signature")
+	elif play_attack_fx:
+		enemy.play_anim("attack")
 	if play_attack_fx and is_instance_valid(target_player):
 		_animate_unit_lunge(enemy, target_player.position)
 		if vfx != null:

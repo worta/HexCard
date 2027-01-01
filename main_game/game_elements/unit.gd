@@ -202,7 +202,7 @@ func _try_load_sprite_sheet(slug: String) -> bool:
 	var sf := SpriteFrames.new()
 	_add_strip_animation(sf, "idle", tex, 7.0, true, fw_override)
 
-	for anim_key in ["attack", "hit", "death", "walk"]:
+	for anim_key in ["attack", "signature", "hit", "death", "walk"]:
 		var extra_path := "res://assets/sprites/%s_%s.png" % [slug, anim_key]
 		if ResourceLoader.exists(extra_path):
 			var etex := load(extra_path) as Texture2D
@@ -265,6 +265,9 @@ func _add_strip_animation(sf: SpriteFrames, anim_name: String, tex: Texture2D, f
 		at.atlas = tex
 		at.region = Rect2(i * fw, 0, fw, h)
 		sf.add_frame(anim_name, at)
+
+func has_anim(anim_name: String) -> bool:
+	return _sprite_node != null and _sprite_node.sprite_frames != null and _sprite_node.sprite_frames.has_animation(anim_name)
 
 func play_anim(anim_name: String) -> void:
 	if _sprite_node != null and _sprite_node.sprite_frames != null and _sprite_node.sprite_frames.has_animation(anim_name):

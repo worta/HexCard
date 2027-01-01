@@ -823,6 +823,7 @@ func _test_playstyle_warping_relics() -> void:
 		target_e.hp = 40
 		target_e.shield = 0
 		target_e.burn = 0
+		target_e.footprint_offsets = [Vector2i.ZERO]
 		target_e.board_pos = Vector2i(1, 0)
 		gs_fw.hex_field.register_unit(target_e, Vector2i(1, 0))
 		var fw_enemy := CardLibrary.get_card_by_id(&"b_inc_lash")
@@ -937,10 +938,39 @@ func _test_playstyle_warping_relics() -> void:
 		var joined_insp := "\n".join(inspector_texts)
 		_assert(not ("Intent:" in joined_insp), "Right-side inspector omits Intent line")
 		_assert(target_e.flavor_text in joined_insp, "Right-side inspector displays enemy flavor text")
-		gs_fw._on_hex_hovered(Vector2i(-1, 1))
+		var empty_c := Vector2i(-1, 1)
+		for cand in gs_fw.hex_field.cells.keys():
+			if gs_fw.hex_field.get_unit_at(cand) == null and gs_fw.hex_field.get_tile_object(cand) == HexField.TileObject.NONE:
+				empty_c = cand
+				break
+		gs_fw._on_hex_hovered(empty_c)
 		_assert(gs_fw.board_inspector_panel.visible and gs_fw._pinned_inspector_unit == target_e, "Pinned enemy inspector stays visible when hovering empty hex")
-		gs_fw._on_hex_clicked(Vector2i(-1, 1))
+		gs_fw._on_hex_clicked(empty_c)
 		_assert(gs_fw._pinned_inspector_unit == null and not gs_fw.board_inspector_panel.visible, "Clicking empty hex unpins and hides inspector")
+
+	# Verify all 8 newly animated enemies load idle, walk, attack, and hit SpriteFrames
+	var anim_enemies := ["Ash Hellhound", "Scythe Reaper", "Choir Acolyte", "Succubus", "Headless Executioner", "Crimson Duelist", "Inquisitor Knight", "Gilded Golem", "Censer Bearer", "Ash Centipede", "Stone Gargoyle", "Soul Leech", "Gilded Mimic", "Plague Doctor", "Phantom Siren", "Ember Spider"]
+	for en_name in anim_enemies:
+		var u_anim := Unit.new()
+		u_anim.unit_name = en_name
+		u_anim.is_player = false
+		u_anim.enemy_tier = Unit.EnemyTier.STANDARD
+		u_anim._load_default_portrait()
+		var sf_ok := u_anim._sprite_node != null and u_anim._sprite_node.sprite_frames != null
+		var has_all := sf_ok and u_anim._sprite_node.sprite_frames.has_animation("walk") and u_anim._sprite_node.sprite_frames.has_animation("attack") and u_anim._sprite_node.sprite_frames.has_animation("hit")
+		_assert(has_all, "Animated strips (walk/attack/hit) loaded for %s" % en_name)
+		u_anim.free()
+	var anim_bosses := ["Lilith, Velvet Sovereign", "Asmodeus, Siren Chorister", "Glutus, the Endless Maw", "Baelzebub, Plague Kettle", "Incendio, Ember Tyrant", "Cindermaw, Berserker", "Malifis, Hollow Mirror", "Siren of Spite", "Midas, Gilded Collector", "Mammon, Debt Broker", "Torporus, Mire Colossus", "Morphea, Dream Weaver", "Hubris, Lord of Pride", "Lucifer, Morning Star"]
+	for b_name in anim_bosses:
+		var b_anim := Unit.new()
+		b_anim.unit_name = b_name
+		b_anim.is_player = false
+		b_anim.enemy_tier = Unit.EnemyTier.BOSS
+		b_anim._load_default_portrait()
+		var b_ok := b_anim._sprite_node != null and b_anim._sprite_node.sprite_frames != null
+		var b_all := b_ok and b_anim._sprite_node.sprite_frames.has_animation("walk") and b_anim._sprite_node.sprite_frames.has_animation("attack") and b_anim._sprite_node.sprite_frames.has_animation("signature") and b_anim._sprite_node.sprite_frames.has_animation("hit")
+		_assert(b_all, "Boss animated strips (walk/attack/signature/hit) loaded for %s" % b_name)
+		b_anim.free()
 
 	# Verify no duplicate encounters across a full run
 	var seen_enc_ids: Dictionary = {}
